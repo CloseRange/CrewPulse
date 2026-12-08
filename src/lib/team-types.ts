@@ -2,6 +2,12 @@ export type TeamPerson = {
   id: number;
   name: string;
   roleName: string;
+  roleId: number | null;
+  roleRank: number | null;
+  leaderId: number | null;
+  leaderName: string | null;
+  applausePoints: number | null;
+  teamNames: string[];
   active: boolean;
   canManage: boolean;
 };

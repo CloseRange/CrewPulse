@@ -2,6 +2,8 @@
 .team-appearance-preview { display: flex; align-items: center; gap: 10px; }
 .team-appearance-preview-icon { display: grid; width: 44px; height: 44px; flex: 0 0 auto; place-items: center; border-radius: 10px; }
 .team-appearance-preview strong, .team-appearance-preview small { display: block; }
+.team-appearance-preview > button { margin-left: auto; }
+.team-icon-dialog { z-index: 20; }
 .team-appearance-preview strong, .team-appearance-fieldset legend { font-size: 13px; font-weight: 700; }
 .team-appearance-preview small, .team-appearance-help { margin-top: 3px; color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
 .team-appearance-fieldset { display: grid; min-width: 0; gap: 9px; margin: 0; border: 0; padding: 0; }

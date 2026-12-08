@@ -31,6 +31,12 @@ export async function getTeamDirectory(workspace: WorkspaceContext): Promise<Tea
     id: employee.id,
     name: employee.name,
     roleName: employee.roleName,
+    roleId: employee.roleId,
+    roleRank: employee.roleRank,
+    leaderId: employee.leaderId,
+    leaderName: employee.leaderName,
+    applausePoints: employee.applausePoints,
+    teamNames: [],
     active: employee.membershipActive && (employee.status === 1 || (!employee.canViewManagement && employee.status === null)),
     canManage: employee.id === workspace.user.id || employee.canManage,
   }));
@@ -40,10 +46,15 @@ export async function getTeamDirectory(workspace: WorkspaceContext): Promise<Tea
     throw new Error("A team membership references a team outside the selected store.");
   }
   const membersByTeam = new Map<number, TeamPerson[]>();
+  const teamById = new Map(rows.map((team) => [team.id, team]));
   for (const membership of memberships) {
     const members = membersByTeam.get(membership.team_id) ?? [];
-    members.push(people.get(membership.user_id) ?? {
+    const person = people.get(membership.user_id);
+    const team = teamById.get(membership.team_id);
+    if (person && team) person.teamNames.push(team.name);
+    members.push(person ?? {
       id: membership.user_id, name: "Unavailable employee", roleName: "Not available", active: false, canManage: false,
+      roleId: null, roleRank: null, leaderId: null, leaderName: null, applausePoints: null, teamNames: [],
     });
     membersByTeam.set(membership.team_id, members);
   }

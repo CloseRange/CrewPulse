@@ -30,9 +30,9 @@ management using the existing `cp_team` and `cp_team_user` tables. Before applyi
 review existing team data: the migration deactivates active teams whose leaders lack an
 active account or active membership in that store, and adds missing team memberships for
 valid active leaders. It also prevents offboarding an active team leader until their
-teams are reassigned or deactivated. Teams deactivated during repair remain inactive
-after a leader is reassigned; the application does not currently reactivate teams.
+teams are reassigned or deactivated. Teams deactivated during repair remain inactive after a leader is reassigned.
 Apply `20261208130000_cp_team_icons.sql` afterward to enable the complete team icon catalog.
+Apply `20261208140000_cp_team_reactivation.sql` to enable authorized team reactivation.
 Review and apply migrations to an isolated environment first.
 PINs continue to use the existing plaintext
 login architecture and must not be sent back to clients.

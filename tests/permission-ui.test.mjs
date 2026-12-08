@@ -46,6 +46,8 @@ const { EmployeeDirectoryView } = require("../src/components/employee-directory.
 const { EmployeeManagement } = require("../src/components/employee-management.tsx");
 const { TeamDirectoryView } = require("../src/components/team-directory.tsx");
 const { TeamProfile } = require("../src/components/team-profile.tsx");
+const { TeamAppearancePicker } = require("../src/components/team-appearance-picker.tsx");
+const { TeamMemberPicker } = require("../src/components/team-member-picker.tsx");
 const { teamIcons } = require("../src/lib/team-icons.ts");
 
 const workspace = {
@@ -128,20 +130,32 @@ test("employee directory displays scoped counts, statuses, and permitted control
 
 test("employee profile exposes only authorized account and store editing", () => {
   const employee = { id: 2, name: "Alex Long", username: "alex", firstName: "Alex", lastName: "Long", roleName: "Team Member",
-    membershipActive: true, canViewManagement: true, canManage: true, primary: false, status: 1, leaderId: 1 };
+    membershipActive: true, canViewManagement: true, canManage: true, primary: false, status: 1, leaderId: 1, applausePoints: 8, crewCredits: 12 };
   const employeeWorkspace = { ...workspace, user: { ...workspace.user, is_global_admin: false },
     current: { ...workspace.current, permissions: ["employees.edit", "employees.assign_role"] } };
   const directory = { employees: [employee], assignableRoles: [{ id: 3, name: "Team Member" }] };
-  const html = renderToStaticMarkup(React.createElement(EmployeeManagement, { employee, directory, workspace: employeeWorkspace, memberships: [] }));
-  assert.match(html, /id="change-role"/);
-  assert.doesNotMatch(html, /id="edit-account"/);
-  assert.doesNotMatch(html, /id="reset-pin"/);
+  const renderProfile = (actual, preview, person = employee) => renderToStaticMarkup(React.createElement(PermissionContext.Provider,
+    { value: { workspace: actual, displayPermissions: preview, loading: false } },
+    React.createElement(EmployeeManagement, { employee: person, directory, workspace: actual, memberships: [], teams: null })));
+  const html = renderProfile(employeeWorkspace, employeeWorkspace.current.permissions);
+  assert.match(html, /Change role/);
+  assert.match(html, /Monthly Applause Points/);
+  assert.match(html, /Permanent Crew Credits/);
+  assert.doesNotMatch(html, /name="firstName"/);
+  assert.doesNotMatch(html, /Reset PIN/);
+  assert.doesNotMatch(html, /alex/);
+  const previewDenied = renderProfile(employeeWorkspace, []);
+  assert.doesNotMatch(previewDenied, /Change role<\/button>/);
+  const publicProfile = renderProfile(employeeWorkspace, employeeWorkspace.current.permissions,
+    { ...employee, canViewManagement: false, canManage: false, username: null, applausePoints: null, crewCredits: null });
+  assert.doesNotMatch(publicProfile, />Account<\/button>/);
+  assert.doesNotMatch(publicProfile, />Edit profile<\/button>/);
 });
 
 test("team directory respects real and preview permissions and shows active teams and unassigned employees", () => {
   const permissions = ["teams.view", "teams.create"];
   const teamWorkspace = { ...workspace, current: { ...workspace.current, permissions } };
-  const person = { id: 2, name: "Alex", roleName: "Crew", active: true, canManage: true };
+  const person = { id: 2, name: "Alex", roleName: "Crew", roleId: 3, roleRank: 0, leaderId: 1, leaderName: "Manager", applausePoints: 5, teamNames: [], active: true, canManage: true };
   const team = { id: 5, name: "Front line", description: "Service", color: "invalid", icon: "unknown", isActive: true,
     createdAt: "2026-01-01", leaderId: 2, leaderName: "Alex", leaderActive: true, canManage: true, members: [person] };
   const directory = { employees: [person], teams: [team, { ...team, id: 6, name: "Old team", isActive: false }], unassigned: [person] };
@@ -151,10 +165,11 @@ test("team directory respects real and preview permissions and shows active team
   const allowed = renderTeams(teamWorkspace, permissions);
   assert.match(allowed, /href="\/teams\/5"/);
   assert.doesNotMatch(allowed, /Old team/);
-  assert.match(allowed, /Employees without an active team/);
+  assert.match(allowed, /Unassigned \(1\)/);
   assert.match(allowed, /Create team<\/button>/);
-  assert.match(allowed, /aria-label="trophy"/);
-  assert.match(allowed, /aria-label="Color #6366F1"/);
+  const picker = renderToStaticMarkup(React.createElement(TeamAppearancePicker, { icon: "users", color: "#6366F1", onIconChange() {}, onColorChange() {} }));
+  assert.match(picker, /aria-label="trophy"/);
+  assert.match(picker, /aria-label="Color #6366F1"/);
   assert.doesNotMatch(renderTeams(teamWorkspace, ["teams.view"]), /Create team<\/button>/);
   assert.doesNotMatch(renderTeams({ ...teamWorkspace, current: { ...teamWorkspace.current, permissions: ["teams.view"] } }, permissions),
     /Create team<\/button>/);
@@ -165,10 +180,25 @@ test("team icon catalog includes every supplied SVG", () => {
   for (const icon of icons) assert.ok(Object.hasOwn(teamIcons, icon.slice(0, -4)), `${icon} is missing`);
 });
 
+test("team member picker recommends only eligible direct reports", () => {
+  const person = { id: 2, name: "Alex", roleName: "Crew", roleId: 3, roleRank: 0, leaderId: 7,
+    leaderName: "Ava", teamNames: ["Morning"], active: true, canManage: true };
+  const html = renderToStaticMarkup(React.createElement(TeamMemberPicker, {
+    people: [person, { ...person, id: 3, name: "Other", leaderId: 1 },
+      { ...person, id: 4, name: "Hidden", canManage: false }, { ...person, id: 5, name: "Inactive", active: false }],
+    leaderId: 7, leaderName: "Ava", pending: false, error: null, onSubmit() {}, onCancel() {},
+  }));
+  assert.match(html, /Recommended members/);
+  assert.match(html, /These employees report directly to Ava/);
+  assert.match(html, /Teams: Morning/);
+  assert.ok(html.indexOf("Alex") < html.indexOf("Other"));
+  assert.doesNotMatch(html, /Hidden|Inactive/);
+});
+
 test("team profile shows management controls only in authorized scope and preview", () => {
   const permissions = ["teams.view", "teams.edit", "teams.assign_leader", "teams.manage_members", "teams.deactivate"];
   const teamWorkspace = { ...workspace, current: { ...workspace.current, permissions } };
-  const person = { id: 2, name: "Alex", roleName: "Crew", active: true, canManage: true };
+  const person = { id: 2, name: "Alex", roleName: "Crew", roleId: 3, roleRank: 0, leaderId: 1, leaderName: "Manager", applausePoints: 5, teamNames: [], active: true, canManage: true };
   const team = { id: 5, name: "Front line", description: null, color: "#6366F1", icon: "users", isActive: true,
     createdAt: "2026-01-01", leaderId: 2, leaderName: "Alex", leaderActive: true, canManage: true, members: [person] };
   const renderProfile = (item, preview) => renderToStaticMarkup(React.createElement(PermissionContext.Provider,
@@ -177,11 +207,10 @@ test("team profile shows management controls only in authorized scope and previe
       storeName: "Test store", permissions })));
   const allowed = renderProfile(team, permissions);
   assert.match(allowed, /Edit team/);
-  assert.match(allowed, /Manage members/);
-  assert.match(allowed, /Add direct reports/);
+  assert.match(allowed, /Add members/);
+  assert.match(allowed, /Team leader/);
   assert.match(allowed, /Deactivate team/);
-  assert.doesNotMatch(allowed, /Eligible members \(0\/100 selected\)/);
-  assert.doesNotMatch(renderProfile(team, ["teams.view"]), /Manage members/);
-  assert.doesNotMatch(renderProfile({ ...team, canManage: false }, permissions), /Edit team/);
+  assert.doesNotMatch(renderProfile(team, ["teams.view"]), /Add members/);
+  assert.doesNotMatch(renderProfile({ ...team, canManage: false }, permissions), />Edit team<\/button>/);
   assert.doesNotMatch(renderProfile({ ...team, isActive: false }, permissions), /Deactivate team<\/button>/);
 });

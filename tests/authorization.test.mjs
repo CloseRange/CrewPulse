@@ -118,6 +118,28 @@ const { requirePageAccess } = require("../src/lib/page-access.ts");
 const { getEmployeeDirectory, getEmployeeMemberships } = require("../src/lib/employees.ts");
 const { manageEmployee } = require("../src/app/actions/employees.ts");
 const { manageTeam } = require("../src/app/actions/teams.ts");
+const { getTeamDirectory } = require("../src/lib/teams.ts");
+const { teamStatistics } = require("../src/lib/team-statistics.ts");
+
+test("team statistics use distinct active people and preserve hidden or missing balances", async () => {
+  reset();
+  data.cp_store_user.find((member) => member.user_id === 3 && member.store_id === 11).applause_points = 9;
+  data.cp_team = [{ id: 1, store_id: 11, leader_id: 2, name: "One", description: null, color: null, icon: null, is_active: true, created_at: "2026-01-01" },
+    { id: 2, store_id: 11, leader_id: 2, name: "Two", description: null, color: null, icon: null, is_active: true, created_at: "2026-01-01" }];
+  data.cp_team_user = [{ team_id: 1, store_id: 11, user_id: 2 }, { team_id: 1, store_id: 11, user_id: 3 },
+    { team_id: 2, store_id: 11, user_id: 2 }, { team_id: 2, store_id: 11, user_id: 4 }];
+  const directory = await getTeamDirectory(await auth.getWorkspaceContext());
+  assert.deepEqual(teamStatistics(directory.teams[0].members), { count: 2, total: 12, average: 6 });
+  assert.deepEqual(teamStatistics(directory.teams[1].members), { count: 2, total: null, average: null });
+  assert.deepEqual(teamStatistics([directory.employees.find((person) => person.id === 3), directory.employees.find((person) => person.id === 3)]), { count: 1, total: 9, average: 9 });
+  assert.deepEqual(teamStatistics([]), { count: 0, total: 0, average: 0 });
+  assert.equal(directory.employees.find((person) => person.id === 4).applausePoints, null);
+  assert.deepEqual(directory.employees.find((person) => person.id === 2).teamNames, ["One", "Two"]);
+  assert.equal(directory.employees.find((person) => person.id === 3).leaderId, 2);
+  data.cp_store_user.find((member) => member.user_id === 3 && member.store_id === 11).applause_points = null;
+  const missing = await getTeamDirectory(await auth.getWorkspaceContext());
+  assert.equal(teamStatistics(missing.teams[0].members).total, null);
+});
 
 test("team action derives actor and selected store, validates input and revalidates teams", async () => {
   reset();
@@ -215,6 +237,39 @@ test("employee directory limits management fields and cross-store memberships", 
   data.cp_role_permission.push({ role_id: 21, permission_id: 41 });
   directory = await getEmployeeDirectory(await auth.getWorkspaceContext());
   assert.equal(directory.employees.find((employee) => employee.id === 5).status, 2);
+});
+
+test("profile memberships apply the visibility and reporting scope of each store", async () => {
+  reset();
+  data.cp_permission.push({ id: 42, key: "employees.view" });
+  data.cp_role_permission.push({ role_id: 21, permission_id: 42 }, { role_id: 24, permission_id: 42 });
+  data.cp_store_user.push({ user_id: 3, store_id: 12, role_id: 24, leader_id: null, is_primary: false, is_active: true, applause_points: 17 });
+  const workspace = await auth.getWorkspaceContext();
+  const directory = await getEmployeeDirectory(workspace);
+  const employee = directory.employees.find((person) => person.id === 3);
+  let memberships = await getEmployeeMemberships(workspace, employee, directory);
+  assert.equal(memberships[0].applausePoints, 3);
+  assert.equal(memberships[1].number, "2");
+  assert.equal(memberships[1].applausePoints, null);
+  assert.equal(memberships[1].primary, null);
+  data.cp_store_user.find((member) => member.user_id === 3 && member.store_id === 12).leader_id = 1;
+  memberships = await getEmployeeMemberships(workspace, employee, directory);
+  assert.equal(memberships[1].applausePoints, 17);
+  assert.equal(memberships[1].leaderName, "M One");
+  data.cp_store_user.find((member) => member.user_id === 1 && member.store_id === 12).is_active = false;
+  memberships = await getEmployeeMemberships(await auth.getWorkspaceContext(), employee);
+  assert.deepEqual(memberships.map((member) => member.id), [11]);
+});
+
+test("own store memberships remain visible without employee directory permission", async () => {
+  reset();
+  const workspace = await auth.getWorkspaceContext();
+  assert.equal(workspace.current.permissions.includes("employees.view"), false);
+  const directory = await getEmployeeDirectory(workspace);
+  const own = directory.employees.find((person) => person.id === workspace.user.id);
+  const memberships = await getEmployeeMemberships(workspace, own, directory);
+  assert.deepEqual(memberships.map((member) => member.id), [11, 12]);
+  assert.equal(memberships[1].applausePoints, 3);
 });
 
 test("employee server action derives actor and selected store from the session", async () => {

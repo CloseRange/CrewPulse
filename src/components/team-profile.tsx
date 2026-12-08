@@ -3,185 +3,156 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createElement, useState, useTransition } from "react";
+import { Crown, MoreHorizontal, Plus, Search, Star, Users } from "lucide-react";
 import { manageTeam } from "@/app/actions/teams";
 import { useConfirmation, type ConfirmationOptions } from "@/components/confirmation-dialog";
 import { usePermissions } from "@/components/permission-context";
-import { TeamAppearancePicker } from "@/components/team-appearance-picker";
+import { RoleBadge } from "@/components/role-badge";
+import { TeamAppearanceForm, type TeamDetails } from "@/components/team-appearance-form";
+import { TeamDialog } from "@/components/team-dialog";
+import { initials, TeamMemberPicker } from "@/components/team-member-picker";
 import { getTeamColor, getTeamIcon } from "@/lib/team-appearance";
 import type { PermissionKey } from "@/lib/permission-keys";
 import { hasPermission } from "@/lib/permissions";
+import { pointsLabel, teamStatistics } from "@/lib/team-statistics";
 import type { Team, TeamPerson } from "@/lib/team-types";
+import "./team-workspace.css";
 
 type Change =
   | { operation: "edit"; teamId: number; name: string; description: string; color: string | null; icon: string | null }
-  | { operation: "deactivate" | "add_direct_reports"; teamId: number }
+  | { operation: "deactivate" | "reactivate"; teamId: number }
   | { operation: "assign_leader"; teamId: number; leaderId: number }
   | { operation: "add_members" | "remove_members"; teamId: number; userIds: number[] };
 
 export function TeamProfile({ team, employees, actorId, storeId, storeName, permissions }: {
-  team: Team; employees: TeamPerson[]; actorId: number; storeId: number;
-  storeName: string; permissions: PermissionKey[];
+  team: Team; employees: TeamPerson[]; actorId: number; storeId: number; storeName: string; permissions: PermissionKey[];
 }) {
   const router = useRouter();
   const { workspace, displayPermissions, loading } = usePermissions();
   const { confirm, confirmationDialog } = useConfirmation();
   const [pending, startTransition] = useTransition();
+  const [dialog, setDialog] = useState<"edit" | "leader" | "add" | null>(null);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
-  const [color, setColor] = useState(team.color ?? "");
-  const [icon, setIcon] = useState(team.icon);
-  const [addIds, setAddIds] = useState<number[]>([]);
-  const [removeIds, setRemoveIds] = useState<number[]>([]);
-  const actualPermissions = workspace.current?.permissions ?? [];
-  const sameWorkspace = workspace.current?.store.id === storeId && workspace.user.id === actorId;
-  const can = (permission: PermissionKey) => sameWorkspace && !loading &&
-    (team.isActive || (permission === "teams.assign_leader" && !team.leaderActive)) && team.canManage &&
-    hasPermission(permissions, permission) && hasPermission(actualPermissions, permission) &&
-    hasPermission(displayPermissions, permission);
-  const members = new Set(team.members.map((member) => member.id));
-  const candidates = employees.filter((person) => person.active && person.canManage && !members.has(person.id));
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<number[]>([]);
+  const actual = workspace.current?.permissions ?? [];
+  const can = (permission: PermissionKey) => workspace.current?.store.id === storeId && workspace.user.id === actorId &&
+    !loading && team.canManage && hasPermission(permissions, permission) &&
+    hasPermission(actual, permission) && hasPermission(displayPermissions, permission);
+  const canEdit = team.isActive && can("teams.edit");
+  const canChangeLeader = (team.isActive || !team.leaderActive) && can("teams.assign_leader");
+  const canMembers = team.isActive && can("teams.manage_members");
+  const canStatus = can("teams.deactivate") && (team.isActive || team.leaderActive);
+  const memberIds = new Set(team.members.map((person) => person.id));
+  const candidates = employees.filter((person) => person.active && person.canManage && !memberIds.has(person.id));
+  const leaders = employees.filter((person) => person.active && person.canManage);
+  const leader = employees.find((person) => person.id === team.leaderId);
   const removable = team.members.filter((person) => person.canManage && person.id !== team.leaderId);
-  const leaders = employees.filter((person) => person.active && (person.id === actorId || person.canManage));
-  const validAddIds = addIds.filter((id) => candidates.some((person) => person.id === id));
-  const validRemoveIds = removeIds.filter((id) => removable.some((person) => person.id === id));
-  const colorValid = /^#[0-9a-f]{6}$/i.test(color);
-  const colorUnchanged = color === (team.color ?? "");
+  const validSelected = selected.filter((id) => removable.some((person) => person.id === id));
+  const stats = teamStatistics(team.members);
   const date = new Date(team.createdAt);
-  const dateLabel = Number.isNaN(date.getTime()) ? "Not available" : date.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
+  const dateLabel = Number.isNaN(date.getTime()) ? "Unavailable" : date.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
+  const visible = team.members.filter((person) => person.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const sorted = visible.filter((person) => person.id !== team.leaderId).sort((a, b) =>
+    (b.roleRank ?? -Infinity) - (a.roleRank ?? -Infinity) || a.roleName.localeCompare(b.roleName) || a.name.localeCompare(b.name));
+  const groups = new Map<string, TeamPerson[]>();
+  for (const person of sorted) {
+    const key = `${person.roleId ?? "none"}:${person.roleName}`;
+    groups.set(key, [...(groups.get(key) ?? []), person]);
+  }
 
-  async function submit(change: Change, confirmation?: ConfirmationOptions, onSuccess?: () => void) {
+  async function submit(change: Change, confirmation?: ConfirmationOptions) {
     if (pending || loading) return;
     if (confirmation && !await confirm(confirmation)) return;
     setMessage(null);
     startTransition(async () => {
       try {
         const result = await manageTeam(change);
-        if (result.error) {
-          setMessage({ text: result.error, error: true });
-        } else if (result.success) {
-          setMessage({ text: result.success, error: false });
-          onSuccess?.();
-          router.refresh();
-        } else {
-          setMessage({ text: "The team change could not be saved.", error: true });
-        }
+        if (result.error) { setMessage({ text: result.error, error: true }); return; }
+        if (!result.success) { setMessage({ text: "The team change could not be saved.", error: true }); return; }
+        setMessage({ text: result.success, error: false });
+        setDialog(null); setSelected([]); router.refresh();
       } catch {
         setMessage({ text: "Unable to reach the server. Try again.", error: true });
       }
     });
   }
-
-  function toggle(id: number, selected: number[], setSelected: (ids: number[]) => void) {
-    if (selected.includes(id)) setSelected(selected.filter((item) => item !== id));
-    else if (selected.length < 100) setSelected([...selected, id]);
+  function remove(ids: number[]) {
+    void submit({ operation: "remove_members", teamId: team.id, userIds: ids },
+      { title: "Remove team members?", description: `Remove ${ids.length} ${ids.length === 1 ? "person" : "people"} from this team? Reporting relationships will not change.`, confirmLabel: "Remove", variant: "danger" });
   }
-
-  return <div className="team-profile">
+  function row(person: TeamPerson) {
+    const canRemove = canMembers && removable.some((item) => item.id === person.id);
+    return <li className="team-member-row" key={person.id}>
+      {canRemove && <label className="team-check"><input type="checkbox" aria-label={`Select ${person.name}`}
+        checked={validSelected.includes(person.id)} disabled={pending || (validSelected.length >= 100 && !validSelected.includes(person.id))}
+        onChange={() => setSelected((previous) => previous.includes(person.id) ? previous.filter((id) => id !== person.id) : [...previous, person.id])} /></label>}
+      <Link href={`/employees/${person.id}`} className="team-person"><span className="directory-avatar" aria-hidden="true">{initials(person.name)}</span><strong>{person.name}</strong></Link>
+      <div className="team-member-meta"><RoleBadge name={person.roleName} />
+        {person.id === team.leaderId && <span className="team-leader-badge"><Crown size={13} /> Team leader</span>}
+        {person.id !== team.leaderId && person.leaderId === team.leaderId && <span className="team-direct-badge">Direct report</span>}
+        {!person.active && <span className="team-muted">Inactive</span>}
+      </div>
+      <span className="team-points" title="Current monthly Applause Points"><Star size={14} /> {pointsLabel(person.applausePoints)}</span>
+      {canRemove && <details className="team-menu"><summary aria-label={`Actions for ${person.name}`}><MoreHorizontal size={19} /></summary>
+        <div><button type="button" className="team-danger" onClick={() => remove([person.id])}>Remove member</button></div></details>}
+    </li>;
+  }
+  return <div className="team-workspace">
     {confirmationDialog}
-    <Link href="/teams" className="team-profile-back">← Back to teams</Link>
-    <header className="team-profile-hero">
-      <div className="team-profile-icon" style={{ backgroundColor: `color-mix(in srgb, ${getTeamColor(team.color)} 25%, var(--surface))` }}>{createElement(getTeamIcon(team.icon), { size: 28, "aria-hidden": true })}</div>
-      <div><p className="team-profile-eyebrow">Team profile · {storeName}</p><h1>{team.name}</h1>
-        <p>{team.description || "No description yet."}</p></div>
+    <Link href="/teams" className="team-back">← Back to teams</Link>
+    <header className="team-hero">
+      <span className="team-hero-icon" style={{ color: getTeamColor(team.color), backgroundColor: `${getTeamColor(team.color)}1a` }}>{createElement(getTeamIcon(team.icon), { size: 27, "aria-hidden": true })}</span>
+      <div className="team-hero-copy"><h1>{team.name}</h1>{team.description && <p>{team.description}</p>}
+        <small>{storeName} · Created {dateLabel} · {team.isActive ? "Active" : "Inactive"}</small></div>
+      {canEdit && <button className="button-outline" type="button" onClick={() => { setMessage(null); setDialog("edit"); }}>Edit team</button>}
+      {canStatus && <details className="team-menu"><summary aria-label="Team actions"><MoreHorizontal size={20} /></summary><div>
+        <button type="button" className={team.isActive ? "team-danger" : ""} onClick={() => void submit({ operation: team.isActive ? "deactivate" : "reactivate", teamId: team.id },
+          { title: `${team.isActive ? "Deactivate" : "Reactivate"} team?`, description: `${team.isActive ? "Deactivate" : "Reactivate"} ${team.name}?`, confirmLabel: team.isActive ? "Deactivate" : "Reactivate", variant: team.isActive ? "danger" : "default" })}>
+          {team.isActive ? "Deactivate team" : "Reactivate team"}</button></div></details>}
     </header>
-    <div className="team-profile-grid">
-      <section className="team-profile-card">
-        <h2>Team details</h2>
-        <dl className="team-profile-details">
-          <div><dt>Leader</dt><dd>{team.leaderName || "Unavailable"}{!team.leaderActive && " (inactive or unavailable)"}</dd></div>
-          <div><dt>Created</dt><dd>{dateLabel}</dd></div>
-          <div><dt>Status</dt><dd><span className={`team-profile-status ${team.isActive ? "is-active" : ""}`}>{team.isActive ? "Active" : "Inactive"}</span></dd></div>
-        </dl>
-      </section>
-      <section className="team-profile-card">
-        <h2>Members <span className="team-profile-count">{team.members.length}</span></h2>
-        <p className="team-profile-help">Team membership does not change reporting relationships.</p>
-        {team.members.length ? <ul className="team-profile-people">{team.members.map((person) => <li key={person.id}>
-          <span><strong>{person.name}</strong><small>{person.roleName}{person.id === team.leaderId ? " · Team leader" : ""}</small></span>
-          {!person.active && <span className="team-profile-status">Inactive</span>}
-        </li>)}</ul> : <p className="team-profile-help">No visible members.</p>}
+    <div className="team-stat-grid">
+      {[{ label: "Active members", value: String(stats.count), Icon: Users }, { label: "Current Applause", value: pointsLabel(stats.total), Icon: Star }, { label: "Average per member", value: pointsLabel(stats.average), Icon: Star }].map(({ label, value, Icon }) =>
+        <div className="team-stat" key={label}><Icon size={18} /><span><small>{label}</small><strong>{value}</strong></span></div>)}
+    </div>
+    {stats.total === null && <p className="team-muted">Applause totals are unavailable when a balance is hidden or missing.</p>}
+    {message && <p className={message.error ? "team-error" : "team-message"} role={message.error ? "alert" : "status"}>{message.text}</p>}
+    {pending && <p role="status" className="team-muted">Saving changes…</p>}
+    <div className="team-workspace-columns">
+      <div className="team-workspace-side">
+        <section className="team-panel"><h2>Team details</h2><dl className="team-details"><div><dt>Store</dt><dd>{storeName}</dd></div><div><dt>Created</dt><dd>{dateLabel}</dd></div><div><dt>Status</dt><dd>{team.isActive ? "Active" : "Inactive"}</dd></div></dl></section>
+        <section className="team-panel"><div className="team-section-header"><h2>Leadership</h2>{canChangeLeader && <button className="team-text-button" type="button" onClick={() => { setMessage(null); setDialog("leader"); }}>Change leader</button>}</div>
+          <div className="team-leader"><span className="directory-avatar" aria-hidden="true">{initials(team.leaderName)}</span><div><strong>{team.leaderName}</strong><div><RoleBadge name={leader?.roleName ?? "Unavailable"} /></div></div></div>
+          <span className="team-leader-badge"><Crown size={13} /> Team leader</span>
+          {!team.leaderActive && <p className="team-muted">Leader is inactive or unavailable.</p>}
+        </section>
+      </div>
+      <section className="team-panel team-members-panel"><div className="team-section-header"><div><h2>Team members <span className="team-muted">({team.members.length})</span></h2></div>
+        {canMembers && <button className="button-primary" type="button" onClick={() => { setMessage(null); setDialog("add"); }}><Plus size={16} /> Add members</button>}</div>
+        <label className="directory-search team-member-search"><Search size={16} /><input type="search" aria-label="Search team members" placeholder="Search members" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+        {validSelected.length > 0 && <div className="team-selection"><strong>{validSelected.length} selected</strong><button type="button" className="team-text-button team-danger" disabled={pending} onClick={() => remove(validSelected)}>Remove selected</button><button type="button" className="team-text-button" onClick={() => setSelected([])}>Clear</button></div>}
+        {visible.some((person) => person.id === team.leaderId) && <div className="team-member-group"><h3>Team leader</h3><ul>{visible.filter((person) => person.id === team.leaderId).map(row)}</ul></div>}
+        {[...groups.values()].map((people) => <div className="team-member-group" key={`${people[0].roleId}:${people[0].roleName}`}><h3>{people[0].roleName}</h3><ul>{people.map(row)}</ul></div>)}
+        {!visible.length && <p className="team-muted">No members match your search.</p>}
       </section>
     </div>
-    <section className="team-profile-card"><h2>Coming later</h2>
-      <p className="team-profile-help">Team tasks, achievements, competitions, and points will appear here when available.</p>
-    </section>
-    {message && <p className={`team-profile-message${message.error ? " is-error" : ""}`} role={message.error ? "alert" : "status"}>{message.text}</p>}
-    {pending && <p className="team-profile-help" role="status">Saving team changes…</p>}
-    {!team.isActive && <p className="team-profile-help">{team.leaderActive
-      ? "This team is inactive and cannot be changed."
-      : "This team is inactive. Assigning a leader will not reactivate it."}</p>}
-    {can("teams.edit") && <section className="team-profile-card">
-      <h2>Edit team</h2>
-      <form className="team-profile-form" onSubmit={(event) => {
-        event.preventDefault();
-        if (!colorValid && !colorUnchanged) return;
-        const form = new FormData(event.currentTarget);
-        void submit({ operation: "edit", teamId: team.id, name: String(form.get("name") ?? "").trim(),
-          description: String(form.get("description") ?? "").trim(),
-          color: colorUnchanged ? team.color : color, icon });
-      }}>
-        <label>Name<input name="name" required maxLength={100} defaultValue={team.name} disabled={pending} /></label>
-        <label>Description<textarea name="description" maxLength={500} defaultValue={team.description ?? ""} disabled={pending} /></label>
-        <TeamAppearancePicker icon={icon} color={color} onIconChange={setIcon} onColorChange={setColor} disabled={pending} />
-        <p className="team-profile-help" id="team-color-help">New colors must use a six-digit hex value, such as #6366F1. Existing values are preserved unless changed.</p>
-        {!colorValid && !colorUnchanged && <p className="team-profile-message is-error" role="alert">Enter a six-digit hex color.</p>}
-        <button className="button-primary" type="submit" disabled={pending || (!colorValid && !colorUnchanged)}>Save team</button>
+    <TeamDialog open={dialog === "edit"} title="Edit team" wide onClose={() => !pending && setDialog(null)}>
+      <TeamAppearanceForm team={team} leaders={leaders} pending={pending} error={message?.error ? message.text : null} onCancel={() => setDialog(null)}
+        onSubmit={(details: TeamDetails) => void submit({ operation: "edit", teamId: team.id, name: details.name, description: details.description, color: details.color, icon: details.icon })} />
+    </TeamDialog>
+    <TeamDialog open={dialog === "leader"} title="Change team leader" onClose={() => !pending && setDialog(null)}>
+      <form className="team-simple-form" onSubmit={(event) => { event.preventDefault(); const id = Number(new FormData(event.currentTarget).get("leaderId"));
+        if (leaders.some((person) => person.id === id)) void submit({ operation: "assign_leader", teamId: team.id, leaderId: id },
+          { title: "Change team leader?", description: "The new leader will be added to the team. Reporting relationships and existing members will not change.", confirmLabel: "Change leader" }); }}>
+        <label>New leader<select name="leaderId" required defaultValue=""><option value="">Select a leader</option>{leaders.map((person) => <option key={person.id} value={person.id}>{person.name} · {person.roleName}</option>)}</select></label>
+        {message?.error && <p className="team-error" role="alert">{message.text}</p>}
+        <div className="directory-dialog-actions"><button type="button" className="button-outline" onClick={() => setDialog(null)}>Cancel</button><button className="button-primary" disabled={pending || !leaders.length}>Change leader</button></div>
       </form>
-    </section>}
-    {can("teams.assign_leader") && <section className="team-profile-card">
-      <h2>Assign leader</h2><p className="team-profile-help">Choose yourself or an active employee in your management scope. The leader is automatically added as a member.</p>
-      <form className="team-profile-form" onSubmit={(event) => {
-        event.preventDefault();
-        const leaderId = Number(new FormData(event.currentTarget).get("leaderId"));
-        if (!leaders.some((person) => person.id === leaderId)) return;
-        void submit({ operation: "assign_leader", teamId: team.id, leaderId },
-          { title: "Assign team leader?", description: "The selected leader will be added to the team. Reporting relationships will not change.", confirmLabel: "Assign leader" });
-      }}>
-        <label>New leader<select name="leaderId" required defaultValue="" disabled={pending || !leaders.length}>
-          <option value="">Select a leader</option>{leaders.map((person) => <option key={person.id} value={person.id}>{person.name} · {person.roleName}</option>)}
-        </select></label>
-        {!leaders.length && <p className="team-profile-help">No eligible leaders are available.</p>}
-        <button className="button-primary" disabled={pending || !leaders.length}>Assign leader</button>
-      </form>
-    </section>}
-    {can("teams.manage_members") && <section className="team-profile-card">
-      <h2>Manage members</h2><p className="team-profile-help">Select up to 100 people at a time. Only employees in your management scope can be changed.</p>
-      <form className="team-profile-form" onSubmit={(event) => {
-        event.preventDefault();
-        if (!validAddIds.length || validAddIds.length > 100) return;
-        void submit({ operation: "add_members", teamId: team.id, userIds: validAddIds }, undefined, () => setAddIds([]));
-      }}>
-        <h3>Add members</h3>
-        {candidates.length ? <fieldset className="team-profile-choices"><legend>Available active employees ({validAddIds.length}/100 selected)</legend>
-          {candidates.map((person) => <label key={person.id}><input type="checkbox" checked={validAddIds.includes(person.id)}
-            disabled={pending || (validAddIds.length >= 100 && !validAddIds.includes(person.id))}
-            onChange={() => toggle(person.id, validAddIds, setAddIds)} /> {person.name} <span>· {person.roleName}</span></label>)}
-        </fieldset> : <p className="team-profile-help">No eligible employees to add.</p>}
-        <button className="button-primary" disabled={pending || !validAddIds.length}>Add selected members</button>
-      </form>
-      <form className="team-profile-form" onSubmit={(event) => {
-        event.preventDefault();
-        if (!validRemoveIds.length || validRemoveIds.length > 100) return;
-        void submit({ operation: "remove_members", teamId: team.id, userIds: validRemoveIds },
-          { title: "Remove selected members?", description: `Remove ${validRemoveIds.length} selected ${validRemoveIds.length === 1 ? "person" : "people"} from this team? Their reporting relationships will not change.`, confirmLabel: "Remove members", variant: "danger" }, () => setRemoveIds([]));
-      }}>
-        <h3>Remove members</h3>
-        <p className="team-profile-help">Only employees in your management scope can be removed. The team leader cannot be removed.</p>
-        {removable.length ? <fieldset className="team-profile-choices"><legend>Eligible members ({validRemoveIds.length}/100 selected)</legend>
-          {removable.map((person) => <label key={person.id}><input type="checkbox" checked={validRemoveIds.includes(person.id)}
-            disabled={pending || (validRemoveIds.length >= 100 && !validRemoveIds.includes(person.id))}
-            onChange={() => toggle(person.id, validRemoveIds, setRemoveIds)} /> {person.name} <span>· {person.roleName}{!person.active && " · Inactive"}</span></label>)}
-        </fieldset> : <p className="team-profile-help">No eligible members to remove.</p>}
-        <button className="button-outline" disabled={pending || !validRemoveIds.length}>Remove selected members</button>
-      </form>
-      <div className="team-profile-form"><h3>Add direct reports</h3><p className="team-profile-help">Add the team leader&apos;s eligible direct reports without changing who they report to.</p>
-        <button className="button-outline" type="button" disabled={pending} onClick={() => void submit({ operation: "add_direct_reports", teamId: team.id },
-          { title: "Add direct reports?", description: "The team leader's eligible direct reports will be added to this team. Reporting relationships will not change.", confirmLabel: "Add direct reports" })}>Add direct reports</button>
-      </div>
-    </section>}
-    {can("teams.deactivate") && <section className="team-profile-card">
-      <h2>Deactivate team</h2><p className="team-profile-help">Deactivate this team when it is no longer needed.</p>
-      <button className="button-outline team-profile-danger" type="button" disabled={pending} onClick={() => void submit({ operation: "deactivate", teamId: team.id },
-        { title: "Deactivate team?", description: `Deactivate ${team.name}? This team will no longer be active.`, confirmLabel: "Deactivate team", variant: "danger" })}>Deactivate team</button>
-    </section>}
+    </TeamDialog>
+    <TeamDialog open={dialog === "add"} title="Add team members" wide onClose={() => !pending && setDialog(null)}>
+      <TeamMemberPicker people={candidates} leaderId={team.leaderId} leaderName={team.leaderName} pending={pending}
+        error={message?.error ? message.text : null} onCancel={() => setDialog(null)}
+        onSubmit={(ids) => void submit({ operation: "add_members", teamId: team.id, userIds: ids })} />
+    </TeamDialog>
   </div>;
 }

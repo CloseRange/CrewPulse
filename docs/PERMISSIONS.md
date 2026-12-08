@@ -16,6 +16,8 @@ The `cp_employee_role_assignment` and `cp_employee_role_rpc` migrations enable r
 
 Store activation changes only the selected membership. Account deactivation disables access to every store. Active direct reports must be reassigned before their leader's store membership is deactivated, and in every store before their leader's account is deactivated. Reactivation requires an active assigned leader where one is set. Profiles show management details only for the employee, their reporting hierarchy, or actors with `employees.view_all`; store memberships are limited to stores the actor may view. Task, training, reporting and other unfinished modules remain previews.
 
+Employees may open their own profile without `employees.view`; viewing another employee's profile requires that permission. Each displayed store membership uses that store's visibility and reporting scope, including for Applause balances. Team details require `teams.view`, and profile team changes use the same checked team operations as the Teams page.
+
 Team reads require `teams.view`. Team mutations require the relevant `teams.create`,
 `teams.edit`, `teams.deactivate`, `teams.assign_leader`, or `teams.manage_members`
 permission and an active selected-store membership. A manager can manage a team they
@@ -29,6 +31,9 @@ transactionally. Team memberships neither change reporting relationships nor gra
 management authority. Before deactivating an account or store membership, reassign or
 deactivate any active teams led by that employee. The migration and its handling of
 legacy teams are described in [DATABASE.md](./DATABASE.md).
+Reactivation requires `teams.deactivate`, the same team scope, and an active leader.
+Team and store Applause totals are unavailable if any included balance is hidden by
+employee visibility rules or is NULL. These totals are current balances, not competition scores.
 
 ## Permission catalog
 

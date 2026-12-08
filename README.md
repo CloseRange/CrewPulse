@@ -18,7 +18,7 @@ CrewPulse is a responsive workforce management foundation. Users sign in with a 
 
 2. Copy `.env.example` to `.env.local` and set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and a long random `SESSION_SECRET`. The service-role key is server-only and must never use a `NEXT_PUBLIC_` prefix.
 
-3. Ensure the Supabase project's existing `cp_` schema contains user accounts, teams, role ranks, and permission assignments. Apply the `cp_authorization`, `cp_employee_management`, `cp_employee_role_assignment`, `cp_employee_role_rpc`, `cp_team_management`, and `cp_team_icons` migrations in timestamp order to that database, and provision a global administrator as described in [docs/DATABASE.md](./docs/DATABASE.md). Authorized managers can manage employee accounts and teams.
+3. Ensure the Supabase project's existing `cp_` schema contains user accounts, teams, role ranks, and permission assignments. Apply the `cp_authorization`, `cp_employee_management`, `cp_employee_role_assignment`, `cp_employee_role_rpc`, `cp_team_management`, `cp_team_icons`, and `cp_team_reactivation` migrations in timestamp order to that database, and provision a global administrator as described in [docs/DATABASE.md](./docs/DATABASE.md). Authorized managers can manage employee accounts and teams.
 
 4. Start Next.js:
 

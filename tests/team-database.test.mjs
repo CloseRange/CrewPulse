@@ -40,7 +40,7 @@ test("team mutations enforce permission, reporting scope and leader invariants",
     grant insert, update, delete, truncate on cp_team, cp_team_user to anon, authenticated;
     grant update(name) on cp_team to anon, authenticated;
   `);
-  for (const file of ["20261208080000_cp_authorization.sql", "20261208090000_cp_employee_management.sql", "20261208120000_cp_team_management.sql", "20261208130000_cp_team_icons.sql"]) {
+  for (const file of ["20261208080000_cp_authorization.sql", "20261208090000_cp_employee_management.sql", "20261208120000_cp_team_management.sql", "20261208130000_cp_team_icons.sql", "20261208140000_cp_team_reactivation.sql"]) {
     await db.exec(await fs.readFile(new URL(`../supabase/migrations/${file}`, import.meta.url), "utf8"));
   }
   const call = (actor, store, operation, team, data = {}) => db.query(
@@ -108,6 +108,22 @@ test("team mutations enforce permission, reporting scope and leader invariants",
       await call(1, 11, "edit", team, { ...details, name: "Updated", icon: file.slice(0, -4) });
     }
     await assert.rejects(call(1, 11, "edit", team, { ...details, name: "Updated", icon: "not-an-icon" }), /valid team name/);
+    await call(1, 11, "deactivate", newTeam);
+    const reactivate = (actor, store, id) => db.query("select cp_reactivate_team_checked($1,$2,$3)", [actor, store, id]);
+    await assert.rejects(reactivate(3, 11, newTeam), /not authorized/);
+    await assert.rejects(reactivate(2, 12, newTeam), /not found/);
+    await assert.rejects(reactivate(1, 11, team), /not found/);
+    await assert.rejects(reactivate(1, 11, 101), /eligible store membership/);
+    const outsideScope = Number((await db.query(
+      "insert into cp_team (store_id,leader_id,name,is_active) values (11,5,'Outside scope',false) returning id"
+    )).rows[0].id);
+    await assert.rejects(reactivate(2, 11, outsideScope), /scope or rank/);
+    assert.equal((await db.query("select is_active from cp_team where id=$1", [outsideScope])).rows[0].is_active, false);
+    const privilege = await db.query("select has_function_privilege('authenticated','cp_reactivate_team_checked(bigint,bigint,bigint)','execute') as allowed");
+    assert.equal(privilege.rows[0].allowed, false);
+    await reactivate(1, 11, newTeam);
+    assert.equal((await db.query("select is_active from cp_team where id=$1", [newTeam])).rows[0].is_active, true);
+    assert.deepEqual(await members(newTeam), [2]);
     await call(1, 11, "deactivate", newTeam);
   });
   await t.test("each member is validated, bulk writes are atomic, and leader removal is forbidden", async () => {

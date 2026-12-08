@@ -96,10 +96,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="help-icon"><span>?</span></div>
             <div><strong>Need a hand?</strong><span>Help center</span></div>
           </div>
-          <div className="profile-chip" title={`${name} · ${workspace.current?.role?.name ?? "No store role"}`}>
+          {workspace.current ? <Link className="profile-chip" href={`/employees/${workspace.user.id}`} title={`View ${name}'s profile`}>
             <div className="avatar">{name.slice(0, 1).toUpperCase()}</div>
-            <div className="profile-copy"><strong>{name}</strong><span>{workspace.current?.role?.name ?? "No store role"}</span></div>
-          </div>
+            <div className="profile-copy"><strong>{name}</strong><span>{workspace.current.role?.name ?? "No store role"}</span></div>
+          </Link> : <div className="profile-chip">
+            <div className="avatar">{name.slice(0, 1).toUpperCase()}</div>
+            <div className="profile-copy"><strong>{name}</strong><span>No store role</span></div>
+          </div>}
           <form action={signOut}>
             <button className="logout-button" type="submit"><LogOut aria-hidden="true" size={15} /><span>Sign out</span></button>
           </form>

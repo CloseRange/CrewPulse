@@ -84,7 +84,7 @@ export async function getEmployeeDirectory(workspace: WorkspaceContext) {
 export type EmployeeDirectory = Awaited<ReturnType<typeof getEmployeeDirectory>>;
 export type Employee = EmployeeDirectory["employees"][number];
 
-export async function getEmployeeMemberships(workspace: WorkspaceContext, employee: Employee) {
+export async function getEmployeeMemberships(workspace: WorkspaceContext, employee: Employee, currentDirectory?: EmployeeDirectory) {
   const authorizedStores = workspace.memberships.filter((membership) =>
     hasPermission(membership.permissions, "employees.view") || employee.id === workspace.user.id);
   if (!authorizedStores.length) return [];
@@ -94,12 +94,21 @@ export async function getEmployeeMemberships(workspace: WorkspaceContext, employ
   })), (start, end) => db.from("cp_store_user").select("user_id,store_id,is_active")
     .eq("user_id", employee.id).in("store_id", authorizedStores.map((membership) => membership.store.id))
     .order("store_id").range(start, end), "employee store memberships");
-  return memberships.filter((member) =>
-    (member.is_active === true && (employee.status === null || employee.status === 1 ||
-      member.store_id === workspace.current?.store.id || employee.id === workspace.user.id)) ||
-    (member.store_id === workspace.current?.store.id && employee.canViewManagement)).map((member) => ({
-    id: member.store_id,
-    name: authorizedStores.find((item) => item.store.id === member.store_id)?.store.name ?? "Store",
-    active: member.is_active === true,
+  const visible = await Promise.all(memberships.map(async (member) => {
+    const store = authorizedStores.find((item) => item.store.id === member.store_id);
+    if (!store) throw new Error(`Store ${member.store_id} for an authorized membership was not found.`);
+    const directory = member.store_id === workspace.current?.store.id && currentDirectory
+      ? currentDirectory : await getEmployeeDirectory({ ...workspace, current: store });
+    const person = directory.employees.find((item) => item.id === employee.id);
+    if (!person) return null;
+    return {
+      id: store.store.id, name: store.store.name ?? "Store", number: store.store.number,
+      active: member.is_active === true, primary: person.canViewManagement ? person.primary : null,
+      roleName: person.roleName, leaderName: person.leaderName,
+      applausePoints: person.canViewManagement ? person.applausePoints : null,
+    };
   }));
+  return visible.filter((member): member is NonNullable<typeof member> => member !== null);
 }
+
+export type EmployeeMembership = Awaited<ReturnType<typeof getEmployeeMemberships>>[number];

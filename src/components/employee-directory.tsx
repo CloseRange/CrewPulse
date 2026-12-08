@@ -10,22 +10,14 @@ import {
 import { manageEmployee } from "@/app/actions/employees";
 import { useConfirmation } from "@/components/confirmation-dialog";
 import { usePermissions } from "@/components/permission-context";
+import { RoleBadge } from "@/components/role-badge";
 import type { WorkspaceContext } from "@/lib/authorization";
 import type { Employee, EmployeeDirectory } from "@/lib/employees";
 import { hasPermission } from "@/lib/permissions";
 
-const roleColors: Record<string, string> = {
-  "team member": "crew", "crew": "crew", "team lead": "lead", "shift leader": "lead",
-  "assistant manager": "manager", "general manager": "manager", "agm": "manager", "gm": "manager",
-};
-
 function EmployeeAvatar({ name }: { name: string }) {
   const initials = name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
   return <span className="directory-avatar" aria-hidden="true">{initials || "?"}</span>;
-}
-
-function RoleBadge({ name }: { name: string }) {
-  return <span className={`directory-role directory-role-${roleColors[name.trim().toLowerCase()] ?? "neutral"}`}>{name}</span>;
 }
 
 function accountStatus(employee: Employee) {

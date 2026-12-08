@@ -1,266 +1,284 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import Link from "next/link";
+import { createElement, useEffect, useState, useTransition } from "react";
+import { CalendarDays, Coins, MoreHorizontal, Star, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { manageEmployee } from "@/app/actions/employees";
-import type { WorkspaceContext } from "@/lib/authorization";
-import type { Employee, EmployeeDirectory } from "@/lib/employees";
-import { hasPermission } from "@/lib/permissions";
+import { manageTeam } from "@/app/actions/teams";
 import { useConfirmation, type ConfirmationOptions } from "@/components/confirmation-dialog";
+import { usePermissions } from "@/components/permission-context";
+import { RoleBadge } from "@/components/role-badge";
+import { TeamDialog } from "@/components/team-dialog";
+import type { WorkspaceContext } from "@/lib/authorization";
+import type { Employee, EmployeeDirectory, EmployeeMembership } from "@/lib/employees";
+import { hasPermission } from "@/lib/permissions";
+import { getTeamColor, getTeamIcon } from "@/lib/team-appearance";
 
-type StoreMembership = { id: number; name: string; active: boolean };
+type ProfileTeam = {
+  id: number; name: string; icon: string | null; color: string | null; isActive: boolean;
+  leaderId: number; canManage: boolean; member: boolean;
+};
+type Dialog = "edit" | "role" | "leader" | "username" | "pin" | "store" | "account" | "teams" | null;
+type Tab = "overview" | "stores" | "account";
 
-const managementAnchors = new Set([
-  "edit-account", "change-role", "change-leader", "reset-pin", "store-access", "deactivate-account",
-]);
+function initials(name: string) {
+  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "?";
+}
 
-function ManagementContainer({ children }: { children: ReactNode }) {
-  const [mobile, setMobile] = useState(false);
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const openButtonRef = useRef<HTMLButtonElement>(null);
-  const headingRef = useRef<HTMLHeadingElement>(null);
+function Avatar({ name }: { name: string }) {
+  return <span className="employee-profile-person-avatar" aria-hidden="true">{initials(name)}</span>;
+}
+
+export function EmployeeManagement({ employee, directory, workspace, memberships, teams }: {
+  employee: Employee; directory: EmployeeDirectory; workspace: WorkspaceContext;
+  memberships: EmployeeMembership[]; teams: ProfileTeam[] | null;
+}) {
+  const router = useRouter();
+  const { workspace: liveWorkspace, displayPermissions, loading } = usePermissions();
+  const [pending, startTransition] = useTransition();
+  const { confirm, confirmationDialog } = useConfirmation();
+  const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
+  const [tab, setTab] = useState<Tab>("overview");
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const current = workspace.current;
+  const sameWorkspace = !loading && liveWorkspace.user.id === workspace.user.id &&
+    liveWorkspace.current?.store.id === current?.store.id;
+  const allowed = (key: string) => sameWorkspace && hasPermission(current?.permissions ?? [], key) &&
+    hasPermission(liveWorkspace.current?.permissions ?? [], key) && hasPermission(displayPermissions, key);
+  const can = (key: string) => employee.canManage && allowed(key);
+  const shared = employee.canManage && employee.membershipActive && (employee.primary || workspace.user.is_global_admin);
+  const canEdit = shared && employee.canViewManagement && can("employees.edit");
+  const canRole = employee.membershipActive && can("employees.assign_role");
+  const canLeader = can("employees.assign_leader");
+  const canUsername = shared && can("employees.change_username");
+  const canPin = shared && can("employees.reset_pin");
+  const canStore = employee.membershipActive ? can("employees.deactivate") : can("employees.reactivate");
+  const canAccount = shared && (employee.status === 1 ? can("employees.deactivate")
+    : employee.status === 0 && can("employees.reactivate"));
+  const canTeams = Boolean(teams?.some((team) => team.isActive && team.canManage)) && allowed("teams.view") && allowed("teams.manage_members") &&
+    (employee.canManage || employee.id === workspace.user.id);
+  const canViewTeams = Boolean(teams) && allowed("teams.view");
+  const leaders = directory.employees.filter((item) => item.id !== employee.id &&
+    item.membershipActive && (item.status === null || item.status === 1));
+  const leader = directory.employees.find((item) => item.id === employee.leaderId);
+  const reports = directory.employees.filter((item) => item.leaderId === employee.id &&
+    item.membershipActive && (item.status === null || item.status === 1));
+  const visibleTeams = teams?.filter((team) => team.member) ?? [];
+  const status = ({ 0: "Deactivated", 1: "Active", 2: "Suspended", 3: "Terminated" } as Record<number, string>)[employee.status ?? -1] ?? "Unavailable";
 
   useEffect(() => {
-    const query = window.matchMedia("(max-width: 760px)");
-    const update = () => setMobile(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
-
-  useEffect(() => {
-    if (!mobile) return;
-    let frame = 0;
     function openAnchor() {
-      const id = window.location.hash.slice(1);
-      if (!managementAnchors.has(id)) return;
-      const dialog = dialogRef.current;
-      const target = document.getElementById(id);
-      if (!dialog || !target || !dialog.contains(target)) return;
-      if (!dialog.open) dialog.showModal();
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        frame = requestAnimationFrame(() => {
-          if (!dialog.open || !target.isConnected) return;
-          target.scrollIntoView({ block: "start" });
-          const focusTarget = target.matches("button, input, select, textarea")
-            ? target : target.querySelector<HTMLElement>("input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled)");
-          focusTarget?.focus({ preventScroll: true });
-        });
-      });
+      const anchors: Record<string, Dialog> = {
+        "edit-account": canEdit ? "edit" : canRole ? "role" : null,
+        "change-role": canRole ? "role" : null, "change-leader": canLeader ? "leader" : null,
+        "reset-pin": canPin ? "pin" : null, "store-access": canStore ? "store" : null,
+        "deactivate-account": canAccount ? "account" : null,
+      };
+      const next = anchors[window.location.hash.slice(1)];
+      if (next) setDialog(next);
     }
     openAnchor();
     window.addEventListener("hashchange", openAnchor);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener("hashchange", openAnchor);
-    };
-  }, [mobile]);
+    return () => window.removeEventListener("hashchange", openAnchor);
+  }, [canEdit, canRole, canLeader, canPin, canStore, canAccount]);
 
-  if (!mobile) return <div className="employee-profile-management-inline">{children}</div>;
-  return <>
-    <button ref={openButtonRef} type="button" className="button-primary employee-profile-manage-button"
-      onClick={() => {
-        dialogRef.current?.showModal();
-        requestAnimationFrame(() => { if (dialogRef.current?.open) headingRef.current?.focus(); });
-      }}>Manage employee</button>
-    <dialog ref={dialogRef} className="employee-profile-management-dialog" aria-labelledby="employee-management-title"
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          dialogRef.current?.close();
-        }
-      }}
-      onClose={() => { if (!dialogRef.current?.open) openButtonRef.current?.focus(); }}>
-      <header className="employee-profile-dialog-header">
-        <h2 id="employee-management-title" ref={headingRef} tabIndex={-1} autoFocus>Manage employee</h2>
-        <button type="button" className="button-outline" onClick={() => dialogRef.current?.close()}>Close</button>
-      </header>
-      <div className="employee-profile-dialog-content">{children}</div>
-    </dialog>
-  </>;
-}
-
-export function EmployeeManagement({ employee, directory, workspace, memberships }: {
-  employee: Employee; directory: EmployeeDirectory; workspace: WorkspaceContext; memberships: StoreMembership[];
-}) {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
-  const { confirm, confirmationDialog } = useConfirmation();
-  const [message, setMessage] = useState("");
-  const permissions = workspace.current?.permissions ?? [];
-  const can = (key: string) => employee.canManage && hasPermission(permissions, key);
-  const canChangeAccount = employee.canManage && employee.membershipActive &&
-    (employee.primary || workspace.user.is_global_admin);
-  const leaders = directory.employees.filter((item) => item.id !== employee.id &&
-    item.membershipActive && (item.status === null || item.status === 1));
-  async function submit(input: unknown, confirmation?: ConfirmationOptions, form?: HTMLFormElement) {
+  async function submit(input: unknown, confirmation?: ConfirmationOptions, teamChange = false) {
+    if (pending || !sameWorkspace) return;
     if (confirmation && !await confirm(confirmation)) return;
-    setMessage("");
+    setMessage(null);
     startTransition(async () => {
       try {
-        const result = await manageEmployee(input);
-        setMessage(result.error ?? result.success ?? "");
-        if (result.success) {
-          form?.reset();
-          router.refresh();
+        const result = teamChange ? await manageTeam(input) : await manageEmployee(input);
+        if (result.error || !result.success) {
+          setMessage({ text: result.error ?? "The change could not be saved.", error: true });
+          return;
         }
+        setDialog(null);
+        setMessage({ text: result.success, error: false });
+        router.refresh();
       } catch (error) {
-        console.error("Unable to submit employee change:", error);
-        setMessage("Unable to reach the server. Try again.");
+        console.error("Unable to submit profile change:", error);
+        setMessage({ text: "Unable to reach the server. Try again.", error: true });
       }
     });
   }
-  const accountStatus = ({ 0: "Inactive", 1: "Active", 2: "Suspended", 3: "Terminated" } as Record<number, string>)[employee.status ?? -1] ?? "Unknown";
-  return <div className="employee-profile-content">
+  function open(next: Dialog) { setMessage(null); setDialog(next); }
+  function statusChange(account: boolean) {
+    const active = account ? employee.status === 1 : employee.membershipActive;
+    const operation = account ? (active ? "deactivate_account" : "reactivate_account")
+      : (active ? "deactivate_membership" : "reactivate_membership");
+    void submit({ operation, targetId: employee.id }, {
+      title: `${active ? "Deactivate" : "Reactivate"} ${account ? "account" : "store access"}?`,
+      description: account
+        ? active ? "This disables sign-in and access to every store. Active direct reports and team leadership must be reassigned first."
+          : "Active store memberships will become accessible again."
+        : active ? "This removes access only to the selected store. Active direct reports and team leadership must be reassigned first."
+          : "This restores access only to the selected store. The shared account must also be active.",
+      confirmLabel: active ? "Deactivate" : "Reactivate", variant: active ? "danger" : "default",
+    });
+  }
+  if (!sameWorkspace) return <p role="status">Loading profile for the selected store…</p>;
+
+  return <div className="employee-profile">
     {confirmationDialog}
-    <div className="employee-profile-grid">
-      <section className="employee-profile-card">
-        <p className="employee-profile-eyebrow">Selected store</p>
-        <h2>Store details</h2>
-        <p className="employee-profile-description">Role and reporting details for {workspace.current?.store.name ?? "the selected store"}.</p>
-        <dl className="employee-profile-details-list">
-          <div><dt>Role</dt><dd>{employee.roleName}</dd></div>
-          <div><dt>Direct leader</dt><dd>{employee.leaderName ?? "None"}</dd></div>
-          {employee.canViewManagement && <>
-            <div><dt>Store access</dt><dd><span className={`employee-profile-status ${employee.membershipActive ? "is-active" : "is-inactive"}`}>{employee.membershipActive ? "Active" : "Inactive"}</span></dd></div>
-            <div><dt>Applause Points</dt><dd>{employee.applausePoints ?? "Not available"}</dd></div>
-            <div><dt>Primary store</dt><dd>{employee.primary ? "Yes" : "No"}</dd></div>
-          </>}
-        </dl>
-      </section>
-      <section className="employee-profile-card">
-        <p className="employee-profile-eyebrow">Shared across stores</p>
-        <h2>Account details</h2>
-        {employee.canViewManagement ? <>
-          <p className="employee-profile-description">These details belong to the employee&apos;s shared account.</p>
-          <dl className="employee-profile-details-list">
-            <div><dt>Username</dt><dd>{employee.username ?? "Not set"}</dd></div>
-            <div><dt>Account status</dt><dd><span className={`employee-profile-status ${employee.status === 1 ? "is-active" : "is-inactive"}`}>{accountStatus}</span></dd></div>
-            <div><dt>Hire date</dt><dd>{employee.hireDate?.slice(0, 10) ?? "Not set"}</dd></div>
-            <div><dt>Crew Credits</dt><dd>{employee.crewCredits ?? "Not available"}</dd></div>
-          </dl>
-        </> : <p className="employee-profile-description">Additional account information is available only within your management visibility.</p>}
-      </section>
-    </div>
-    <section className="employee-profile-card">
-      <p className="employee-profile-eyebrow">Access</p>
-      <h2>Store memberships</h2>
-      <p className="employee-profile-description">Only stores you are authorized to view are shown.</p>
-      {memberships.length ? <ul className="employee-profile-memberships">{memberships.map((member) => <li key={member.id}><span>{member.name}{member.id === workspace.current?.store.id && <small>Selected store</small>}</span><span className={`employee-profile-status ${member.active ? "is-active" : "is-inactive"}`}>{member.active ? "Active" : "Inactive"}</span></li>)}</ul> : <p className="employee-profile-description">No visible store memberships.</p>}
-    </section>
-    {employee.canManage && <ManagementContainer>
-      {(canChangeAccount && can("employees.edit") && employee.canViewManagement || employee.membershipActive && can("employees.assign_role")) && <section className="employee-profile-card">
-      <p className="employee-profile-eyebrow">Employee details</p>
-      <h2>Edit employee</h2>
-      <p className="employee-profile-description">Save shared account details and the selected-store role separately.</p>
-      {canChangeAccount && can("employees.edit") && employee.canViewManagement && <form id="edit-account" className="employee-profile-form" onSubmit={(event) => {
-        event.preventDefault();
-        const form = new FormData(event.currentTarget);
-        submit({ operation: "edit", targetId: employee.id, firstName: form.get("firstName"), lastName: form.get("lastName"), hireDate: form.get("hireDate") });
-      }}>
-        <h3>Edit account details</h3>
-        <p className="employee-profile-description">Shared across stores.</p>
-        <div className="employee-profile-fields">
-          <label className="field-label">First name<input name="firstName" className="field-input" required maxLength={100} defaultValue={employee.firstName ?? ""} /></label>
-          <label className="field-label">Last name<input name="lastName" className="field-input" required maxLength={100} defaultValue={employee.lastName ?? ""} /></label>
-          <label className="field-label">Hire date<input name="hireDate" type="date" className="field-input" defaultValue={employee.hireDate?.slice(0, 10) ?? ""} /></label>
+    {allowed("employees.view") && <Link className="employee-profile-back" href="/employees">← Back to employees</Link>}
+    <header className="employee-profile-hero">
+      <div className="employee-profile-banner" aria-hidden="true" />
+      <div className="employee-profile-hero-content">
+        <div className="employee-profile-avatar" aria-hidden="true">{initials(employee.name)}</div>
+        <div className="employee-profile-identity">
+          <h1>{employee.name}</h1>
+          <div className="employee-profile-tags"><RoleBadge name={employee.roleName} />
+            {employee.canViewManagement && <span className={`employee-profile-status ${employee.status === 1 ? "is-active" : "is-inactive"}`}>Account: {status}</span>}
+            <span className={`employee-profile-status ${employee.membershipActive ? "is-active" : "is-inactive"}`}>Store access: {employee.membershipActive ? "Active" : "Inactive"}</span>
+          </div>
+          <p>{current?.store.name ?? "Selected store"}{employee.hireDate && <> · <CalendarDays size={14} /> Hired {employee.hireDate.slice(0, 10)}</>}</p>
         </div>
-        <button className="button-primary" disabled={pending} type="submit">Save account details</button>
-      </form>}
-      {employee.membershipActive && can("employees.assign_role") && <form id="change-role" className="employee-profile-form" onSubmit={(event) => {
-        event.preventDefault();
-        const form = new FormData(event.currentTarget);
-        submit({ operation: "role", targetId: employee.id, roleId: Number(form.get("roleId")) },
-          { title: "Change role?", description: "This changes the employee's role in the selected store.", confirmLabel: "Change role" });
-      }}>
-        <h3>Change role</h3>
-        <p className="employee-profile-description">For {workspace.current?.store.name ?? "the selected store"} only. Current role: {employee.roleName}.</p>
-        <label className="field-label employee-profile-single-field">New role<select name="roleId" className="field-input" required defaultValue="">
-          <option value="" disabled>Select role</option>{directory.assignableRoles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
-        </select></label>
-        {!directory.assignableRoles.length && <p className="employee-profile-description">No roles are available to assign.</p>}
-        <button className="button-outline" disabled={pending || !directory.assignableRoles.length} type="submit">Change role</button>
-      </form>}
-      </section>}
-      <section className="employee-profile-card">
-      <p className="employee-profile-eyebrow">Shared across stores</p>
-      <h2>Manage account</h2>
-      <p className="employee-profile-description">Account changes apply to every store.</p>
-      {!canChangeAccount && <p className="employee-profile-notice">Account-wide changes require an active employee membership in this store and either primary-store or global administrator authority.</p>}
-      {canChangeAccount && can("employees.change_username") && <form className="employee-profile-form" onSubmit={(event) => {
-        event.preventDefault();
-        const element = event.currentTarget;
-        const form = new FormData(element);
-        submit({ operation: "username", targetId: employee.id, username: form.get("username") },
-          { title: "Change username?", description: "This changes the employee's username for every store.", confirmLabel: "Change username" }, element);
-      }}>
-        <h3>Change username</h3>
-        <label className="field-label employee-profile-single-field">New username<input name="username" className="field-input" required maxLength={200} autoComplete="off" /></label>
-        <button className="button-outline" disabled={pending} type="submit">Change username</button>
-      </form>}
-      {canChangeAccount && can("employees.reset_pin") && <form id="reset-pin" className="employee-profile-form" onSubmit={(event) => {
-        event.preventDefault();
-        const element = event.currentTarget;
-        const form = new FormData(element);
-        submit({ operation: "pin", targetId: employee.id, pin: form.get("pin") },
-          { title: "Reset PIN?", description: "This resets the employee's PIN for every store.", confirmLabel: "Reset PIN" }, element);
-      }}>
-        <h3>Reset PIN</h3>
-        <label className="field-label employee-profile-single-field">New PIN<input name="pin" type="password" className="field-input" required maxLength={200} autoComplete="new-password" /></label>
-        <button className="button-outline" disabled={pending} type="submit">Reset PIN</button>
-      </form>}
-      {canChangeAccount && employee.status === 1 && can("employees.deactivate") &&
-        <div className="employee-profile-form"><h3>Deactivate account</h3><p className="employee-profile-description">Disable sign-in and access to all stores.</p>
-          <button id="deactivate-account" type="button" className="button-outline employee-profile-danger" disabled={pending} onClick={() => submit(
-            { operation: "deactivate_account", targetId: employee.id },
-            { title: "Deactivate account?", description: "This disables sign-in and access to all stores. Active direct reports in every store must be reassigned first.", confirmLabel: "Deactivate account", variant: "danger" },
-          )}>Deactivate account</button></div>}
-      {canChangeAccount && employee.status === 0 && can("employees.reactivate") &&
-        <div className="employee-profile-form"><h3>Reactivate account</h3><p className="employee-profile-description">Restore access to active store memberships.</p>
-          <button type="button" className="button-outline" disabled={pending} onClick={() => submit(
-            { operation: "reactivate_account", targetId: employee.id },
-            { title: "Reactivate account?", description: "Active store memberships will become accessible again.", confirmLabel: "Reactivate account" },
-          )}>Reactivate account</button></div>}
-      </section>
-      <section className="employee-profile-card">
-      <p className="employee-profile-eyebrow">Selected store</p>
-      <h2>Manage store access</h2>
-      <p className="employee-profile-description">These changes apply only to {workspace.current?.store.name ?? "the selected store"}.</p>
-      {can("employees.assign_leader") && <form id="change-leader" className="employee-profile-form" onSubmit={(event) => {
-        event.preventDefault();
-        const form = new FormData(event.currentTarget);
-        submit({ operation: "leader", targetId: employee.id, leaderId: form.get("leaderId") ? Number(form.get("leaderId")) : null },
-          { title: "Change direct leader?", description: "This changes the employee's direct leader in the selected store.", confirmLabel: "Assign leader" });
-      }}>
-        <h3>Change direct leader</h3>
-        <label className="field-label employee-profile-single-field">Direct leader<select name="leaderId" className="field-input" defaultValue={employee.leaderId ?? ""}>
-          <option value="">No direct leader</option>{leaders.map((leader) => <option key={leader.id} value={leader.id}>{leader.name}</option>)}
-        </select></label>
-        <button className="button-outline" disabled={pending} type="submit">Assign leader</button>
-      </form>}
-      {(employee.membershipActive && can("employees.deactivate") || !employee.membershipActive && can("employees.reactivate")) && <div className="employee-profile-form">
-        <h3>Store access</h3>
-        <p className="employee-profile-description">Control access to this store without changing the shared account.</p>
-        {employee.membershipActive && can("employees.deactivate") &&
-          <button id="store-access" type="button" className="button-outline employee-profile-danger" disabled={pending} onClick={() => submit(
-            { operation: "deactivate_membership", targetId: employee.id },
-            { title: "Deactivate store access?", description: "This removes access to this store. Active direct reports must be reassigned first.", confirmLabel: "Deactivate access", variant: "danger" },
-          )}>Deactivate store access</button>}
-        {!employee.membershipActive && can("employees.reactivate") &&
-          <button id="store-access" type="button" className="button-outline" disabled={pending} onClick={() => submit(
-            { operation: "reactivate_membership", targetId: employee.id },
-            { title: "Reactivate store access?", description: "The account must also be active to sign in.", confirmLabel: "Reactivate access" },
-          )}>Reactivate store access</button>}
-      </div>}
-      </section>
-      <div className="employee-profile-feedback" role="status" aria-live="polite">{pending ? "Saving employee changes…" : message}</div>
-    </ManagementContainer>}
-    <div className="employee-profile-summary">
-      {["Achievements", "Certifications", "Tasks", "Shift history"].map((section) => <section key={section} className="employee-profile-card">
-        <h2>{section}</h2><p className="employee-profile-description">Not connected yet.</p>
-      </section>)}
+        <div className="employee-profile-hero-actions">
+          {(canEdit || canRole || canLeader || canUsername || canStore) && <button className="button-primary" type="button" onClick={() => open("edit")}>Edit profile</button>}
+          {(canRole || canLeader || canTeams || canUsername || canPin || canStore || canAccount) && <details className="employee-profile-menu">
+            <summary aria-label="Employee management actions"><MoreHorizontal size={20} /></summary><div>
+              {canRole && <button type="button" onClick={() => open("role")}>Change role</button>}
+              {canLeader && <button type="button" onClick={() => open("leader")}>Change direct leader</button>}
+              {canTeams && <button type="button" onClick={() => open("teams")}>Manage teams</button>}
+              {canUsername && <button type="button" onClick={() => open("username")}>Change username</button>}
+              {canPin && <button type="button" onClick={() => open("pin")}>Reset PIN</button>}
+              {(canStore || canAccount) && <hr />}
+              {canStore && <button type="button" className={employee.membershipActive ? "employee-profile-danger" : ""} onClick={() => open("store")}>{employee.membershipActive ? "Deactivate" : "Reactivate"} store access</button>}
+              {canAccount && <button type="button" className={employee.status === 1 ? "employee-profile-danger" : ""} onClick={() => open("account")}>{employee.status === 1 ? "Deactivate" : "Reactivate"} account</button>}
+            </div>
+          </details>}
+        </div>
+      </div>
+    </header>
+    <div className="employee-profile-currencies">
+      <div className="employee-profile-currency applause"><Star size={20} /><div><small>Monthly Applause Points</small><strong>{employee.applausePoints ?? "Unavailable"}</strong><span>Selected store balance</span></div></div>
+      <div className="employee-profile-currency credits"><Coins size={20} /><div><small>Permanent Crew Credits</small><strong>{employee.crewCredits ?? "Unavailable"}</strong><span>Shared account balance</span></div></div>
     </div>
+    {message && !dialog && <p className={message.error ? "employee-profile-error" : "employee-profile-notice"} role={message.error ? "alert" : "status"}>{message.text}</p>}
+    <nav className="employee-profile-tabs" aria-label="Employee profile sections">
+      <button type="button" aria-current={tab === "overview" ? "page" : undefined} onClick={() => setTab("overview")}>Overview</button>
+      <button type="button" aria-current={tab === "stores" ? "page" : undefined} onClick={() => setTab("stores")}>Store memberships</button>
+      {employee.canViewManagement && <button type="button" aria-current={tab === "account" ? "page" : undefined} onClick={() => setTab("account")}>Account</button>}
+    </nav>
+    {tab === "overview" && <div className="employee-profile-columns">
+      <div className="employee-profile-column">
+        <section className="employee-profile-card">
+          <div className="employee-profile-section-heading"><div><h2>Current position</h2><p>{current?.store.name ?? "Selected store"}</p></div>
+            {canRole && <button type="button" className="employee-profile-text-button" onClick={() => open("role")}>Change role</button>}</div>
+          <dl className="employee-profile-details"><div><dt>Role</dt><dd><RoleBadge name={employee.roleName} /></dd></div>
+            <div><dt>Store access</dt><dd>{employee.membershipActive ? "Active" : "Inactive"}</dd></div>
+            {employee.hireDate && <div><dt>Hire date</dt><dd>{employee.hireDate.slice(0, 10)}</dd></div>}
+            {employee.canViewManagement && <div><dt>Primary store</dt><dd>{employee.primary ? "Yes" : "No"}</dd></div>}</dl>
+        </section>
+        <section className="employee-profile-card">
+          <div className="employee-profile-section-heading"><div><h2>Reporting</h2><p>Direct leader in this store</p></div>
+            {canLeader && <button type="button" className="employee-profile-text-button" onClick={() => open("leader")}>Change leader</button>}</div>
+          {employee.leaderName ? <div className="employee-profile-person"><Avatar name={employee.leaderName} /><div>
+            {leader && allowed("employees.view") ? <Link href={`/employees/${leader.id}`}>{employee.leaderName}</Link> : <strong>{employee.leaderName}</strong>}
+            {leader && <div><RoleBadge name={leader.roleName} /></div>}</div></div> : <p className="employee-profile-unassigned">Unassigned</p>}
+        </section>
+        {reports.length > 0 && allowed("employees.view") && <section className="employee-profile-card">
+          <div className="employee-profile-section-heading"><div><h2>Direct reports <span>({reports.length})</span></h2><p>Active reports in this store</p></div><Users size={18} /></div>
+          <ul className="employee-profile-list">{reports.map((report) => <li key={report.id}><Link className="employee-profile-person" href={`/employees/${report.id}`}><Avatar name={report.name} /><strong>{report.name}</strong></Link><RoleBadge name={report.roleName} /></li>)}</ul>
+        </section>}
+      </div>
+      <div className="employee-profile-column">
+        {canViewTeams && <section className="employee-profile-card">
+          <div className="employee-profile-section-heading"><div><h2>Teams</h2><p>Memberships in this store</p></div>
+            {canTeams && <button type="button" className="employee-profile-text-button" onClick={() => open("teams")}>Manage teams</button>}</div>
+          {visibleTeams.length ? <ul className="employee-profile-team-list">{visibleTeams.map((team) => <li key={team.id}>
+            <Link href={`/teams/${team.id}`}><span className="employee-profile-team-icon" style={{ color: getTeamColor(team.color), backgroundColor: `${getTeamColor(team.color)}1a` }}>{createElement(getTeamIcon(team.icon), { size: 18, "aria-hidden": true })}</span>
+              <span><strong>{team.name}</strong><small>{team.leaderId === employee.id ? "Team leader" : "Member"}{!team.isActive ? " · Inactive" : ""}</small></span></Link>
+          </li>)}</ul> : <p className="employee-profile-muted">No team memberships in this store.</p>}
+        </section>}
+        <section className="employee-profile-card"><h2>Recognition</h2><p className="employee-profile-muted">Applause is a monthly store balance. Crew Credits are shared across stores.</p>
+          <dl className="employee-profile-recognition"><div><dt>Applause</dt><dd>{employee.applausePoints ?? "Unavailable"}</dd></div><div><dt>Crew Credits</dt><dd>{employee.crewCredits ?? "Unavailable"}</dd></div></dl>
+        </section>
+      </div>
+    </div>}
+    {tab === "stores" && <section className="employee-profile-card"><div className="employee-profile-section-heading"><div><h2>Store memberships</h2><p>Only stores you are authorized to view are shown.</p></div></div>
+      {memberships.length ? <ul className="employee-profile-stores">{memberships.map((member) => <li key={member.id}>
+        <div className="employee-profile-store-heading"><div><strong>{member.name}</strong>{member.number && <span> #{member.number}</span>}{member.primary && <span className="employee-profile-primary">Primary store</span>}</div>
+          <span className={`employee-profile-status ${member.active ? "is-active" : "is-inactive"}`}>{member.active ? "Active" : "Inactive"}</span></div>
+        <dl className="employee-profile-details"><div><dt>Role</dt><dd><RoleBadge name={member.roleName} /></dd></div><div><dt>Direct leader</dt><dd>{member.leaderName ?? "Unassigned"}</dd></div>
+          <div><dt>Monthly Applause</dt><dd>{member.applausePoints ?? "Unavailable"}</dd></div></dl>
+        {member.id === current?.store.id && canStore && <button type="button" className="employee-profile-text-button" onClick={() => open("store")}>Manage store access</button>}
+      </li>)}</ul> : <p className="employee-profile-muted">No visible store memberships.</p>}
+      <p className="employee-profile-muted">Store access is separate from the shared account. Switch stores to manage another membership.</p>
+    </section>}
+    {tab === "account" && employee.canViewManagement && <section className="employee-profile-card">
+      <div className="employee-profile-section-heading"><div><h2>Shared account</h2><p>These details apply across stores.</p></div>
+        {canEdit && <button type="button" className="employee-profile-text-button" onClick={() => open("edit")}>Edit details</button>}</div>
+      <dl className="employee-profile-details"><div><dt>Username</dt><dd className="employee-profile-username">{employee.username ?? "Not set"}</dd></div><div><dt>Account status</dt><dd>{status}</dd></div>
+        <div><dt>Hire date</dt><dd>{employee.hireDate?.slice(0, 10) ?? "Not set"}</dd></div></dl>
+      <div className="employee-profile-inline-actions">{canUsername && <button type="button" className="employee-profile-text-button" onClick={() => open("username")}>Change username</button>}
+        {canPin && <button type="button" className="employee-profile-text-button" onClick={() => open("pin")}>Reset PIN</button>}</div>
+    </section>}
+
+    <TeamDialog open={dialog === "edit" && (canEdit || canRole || canLeader || canStore || canUsername)} title="Edit profile" wide onClose={() => !pending && setDialog(null)}>
+      <div className="employee-profile-dialog-body">
+        {canEdit && <form className="employee-profile-form" onSubmit={(event) => { event.preventDefault(); const data = new FormData(event.currentTarget);
+          void submit({ operation: "edit", targetId: employee.id, firstName: data.get("firstName"), lastName: data.get("lastName"), hireDate: data.get("hireDate") }); }}>
+          <h3>Shared account information</h3><p>Changes apply across stores.</p>
+          <div className="employee-profile-fields"><label className="field-label">First name<input className="field-input" name="firstName" required maxLength={100} defaultValue={employee.firstName ?? ""} /></label>
+            <label className="field-label">Last name<input className="field-input" name="lastName" required maxLength={100} defaultValue={employee.lastName ?? ""} /></label>
+            <label className="field-label">Hire date<input className="field-input" name="hireDate" type="date" defaultValue={employee.hireDate?.slice(0, 10) ?? ""} /></label></div>
+          <button className="button-primary" disabled={pending}>Save account details</button>
+        </form>}
+        {canUsername && <div><p>{employee.canViewManagement ? `Username: ${employee.username ?? "Not set"}` : "Username is shared across stores."}</p>
+          <button className="employee-profile-text-button" type="button" onClick={() => open("username")}>Change username</button></div>}
+        {(canRole || canLeader || canStore) && <div className="employee-profile-edit-store"><h3>Selected store</h3><p>Store-specific changes are saved separately.</p>
+          <dl className="employee-profile-details"><div><dt>Role</dt><dd><RoleBadge name={employee.roleName} /></dd></div>
+            <div><dt>Direct leader</dt><dd>{employee.leaderName ?? "Unassigned"}</dd></div><div><dt>Membership status</dt><dd>{employee.membershipActive ? "Active" : "Inactive"}</dd></div></dl>
+          <div className="employee-profile-inline-actions">{canRole && <button type="button" className="button-outline" onClick={() => open("role")}>Change role</button>}
+            {canLeader && <button type="button" className="button-outline" onClick={() => open("leader")}>Change leader</button>}
+            {canStore && <button type="button" className="button-outline" onClick={() => open("store")}>Manage store access</button>}</div></div>}
+        {message?.error && <p className="employee-profile-error" role="alert">{message.text}</p>}
+      </div>
+    </TeamDialog>
+    <TeamDialog open={dialog === "role" && canRole} title="Change role" onClose={() => !pending && setDialog(null)}>
+      <form className="employee-profile-dialog-body employee-profile-form" onSubmit={(event) => { event.preventDefault(); const data = new FormData(event.currentTarget);
+        void submit({ operation: "role", targetId: employee.id, roleId: Number(data.get("roleId")) }, { title: "Change role?", description: "This changes the role only in the selected store.", confirmLabel: "Change role" }); }}>
+        <p>Current role: {employee.roleName}. Reporting relationships must remain valid.</p>
+        <label className="field-label">New role<select className="field-input" name="roleId" required defaultValue=""><option value="" disabled>Select role</option>{directory.assignableRoles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}</select></label>
+        {!directory.assignableRoles.length && <p>No roles are available to assign.</p>}{message?.error && <p className="employee-profile-error" role="alert">{message.text}</p>}
+        <button className="button-primary" disabled={pending || !directory.assignableRoles.length}>Change role</button>
+      </form>
+    </TeamDialog>
+    <TeamDialog open={dialog === "leader" && canLeader} title="Change direct leader" onClose={() => !pending && setDialog(null)}>
+      <form className="employee-profile-dialog-body employee-profile-form" onSubmit={(event) => { event.preventDefault(); const data = new FormData(event.currentTarget);
+        void submit({ operation: "leader", targetId: employee.id, leaderId: data.get("leaderId") ? Number(data.get("leaderId")) : null },
+          { title: "Change direct leader?", description: "This changes reporting only in the selected store, not team membership.", confirmLabel: "Assign leader" }); }}>
+        <label className="field-label">Direct leader<select className="field-input" name="leaderId" defaultValue={employee.leaderId ?? ""}><option value="">No direct leader</option>{leaders.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>
+        {message?.error && <p className="employee-profile-error" role="alert">{message.text}</p>}<button className="button-primary" disabled={pending}>Assign leader</button>
+      </form>
+    </TeamDialog>
+    <TeamDialog open={dialog === "username" && canUsername || dialog === "pin" && canPin} title={dialog === "pin" ? "Reset PIN" : "Change username"} onClose={() => !pending && setDialog(null)}>
+      <form className="employee-profile-dialog-body employee-profile-form" onSubmit={(event) => { event.preventDefault(); const data = new FormData(event.currentTarget); const pin = dialog === "pin";
+        void submit(pin ? { operation: "pin", targetId: employee.id, pin: data.get("value") } : { operation: "username", targetId: employee.id, username: data.get("value") },
+          { title: pin ? "Reset PIN?" : "Change username?", description: "This change applies to the shared account across every store.", confirmLabel: pin ? "Reset PIN" : "Change username" }); }}>
+        <p>This changes the shared account across every store.</p><label className="field-label">{dialog === "pin" ? "New PIN" : "New username"}
+          <input className="field-input" name="value" type={dialog === "pin" ? "password" : "text"} autoComplete={dialog === "pin" ? "new-password" : "off"} required maxLength={200} /></label>
+        {message?.error && <p className="employee-profile-error" role="alert">{message.text}</p>}<button className="button-primary" disabled={pending}>{dialog === "pin" ? "Reset PIN" : "Change username"}</button>
+      </form>
+    </TeamDialog>
+    <TeamDialog open={dialog === "store" && canStore || dialog === "account" && canAccount} title={dialog === "store" ? "Manage store access" : "Manage account access"} onClose={() => !pending && setDialog(null)}>
+      <div className="employee-profile-dialog-body"><p>{dialog === "store" ? `This affects ${current?.store.name ?? "the selected store"} only.` : "This affects sign-in and access to every store."}</p>
+        {message?.error && <p className="employee-profile-error" role="alert">{message.text}</p>}
+        <button type="button" className="button-outline" disabled={pending} onClick={() => statusChange(dialog === "account")}>{dialog === "store" ? employee.membershipActive ? "Deactivate store access" : "Reactivate store access" : employee.status === 1 ? "Deactivate account" : "Reactivate account"}</button>
+      </div>
+    </TeamDialog>
+    <TeamDialog open={dialog === "teams" && canTeams} title="Manage team memberships" onClose={() => !pending && setDialog(null)}>
+      <div className="employee-profile-dialog-body"><p>Team membership does not change reporting relationships.</p>
+        <ul className="employee-profile-team-manage">{teams?.filter((team) => team.isActive && team.canManage).map((team) => <li key={team.id}><span>{team.name}</span>
+          {team.member && team.leaderId === employee.id ? <small>Team leader</small> : <button type="button" className="employee-profile-text-button" disabled={pending || (!team.member && (!employee.membershipActive || (employee.status !== null && employee.status !== 1)))}
+            onClick={() => void submit({ operation: team.member ? "remove_members" : "add_members", teamId: team.id, userIds: [employee.id] },
+              { title: `${team.member ? "Remove from" : "Add to"} team?`, description: `${team.member ? "Remove" : "Add"} ${employee.name} ${team.member ? "from" : "to"} ${team.name}? Reporting relationships will not change.`, confirmLabel: team.member ? "Remove" : "Add", variant: team.member ? "danger" : "default" }, true)}>{team.member ? "Remove" : "Add"}</button>}</li>)}</ul>
+        {!teams?.some((team) => team.isActive && team.canManage) && <p>No manageable active teams are available.</p>}
+        {message?.error && <p className="employee-profile-error" role="alert">{message.text}</p>}
+      </div>
+    </TeamDialog>
   </div>;
 }
