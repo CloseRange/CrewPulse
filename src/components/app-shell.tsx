@@ -1,0 +1,168 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { usePathname } from "next/navigation";
+import {
+  Bell,
+  ChevronDown,
+  Menu,
+  LogOut,
+  Search,
+  Store,
+} from "lucide-react";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { signOut } from "@/app/actions/auth";
+import { usePermissions } from "@/components/permission-context";
+import { navigation } from "@/lib/navigation";
+import { meetsRequirement } from "@/lib/permissions";
+
+function StorePicker() {
+  const { workspace, switchStore, loading, error } = usePermissions();
+  return (
+    <>
+      <label className="store-picker">
+        <Store aria-hidden="true" size={16} />
+        <select
+          aria-label="Select store"
+          disabled={loading || workspace.memberships.length === 0}
+          onChange={(event) => switchStore(Number(event.target.value))}
+          value={workspace.current?.store.id ?? ""}
+        >
+          {workspace.memberships.length === 0 && <option value="">No store access</option>}
+          {workspace.memberships.map(({ store }) => (
+            <option key={store.id} value={store.id}>
+              {store.name ?? "Store"}{store.number ? ` · #${store.number}` : ""}
+            </option>
+          ))}
+        </select>
+        <ChevronDown aria-hidden="true" className="picker-chevron" size={14} />
+      </label>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+}
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const { workspace, loading, displayPermissions, previewRoleId, debugCatalog, setPreviewRoleId } = usePermissions();
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const name = [workspace.user.first_name, workspace.user.last_name].filter(Boolean).join(" ") || workspace.user.username || "Crew member";
+  const canSeeNavigationItem = (item: (typeof navigation)[number]) =>
+    !item.requirement || (!loading && meetsRequirement(displayPermissions, item.requirement));
+  const visibleNavigation = navigation.filter(canSeeNavigationItem);
+  const mobileNavigation = navigation.filter((item) => item.mobileLabel && canSeeNavigationItem(item));
+
+  return (
+    <div className={`app-shell${collapsed ? " sidebar-collapsed" : ""}`}>
+      {mobileMenuOpen && (
+        <button
+          aria-label="Close navigation"
+          className="mobile-backdrop"
+          onClick={() => setMobileMenuOpen(false)}
+          type="button"
+        />
+      )}
+      <aside className={`sidebar${mobileMenuOpen ? " mobile-open" : ""}`}>
+        <Link aria-label="CrewPulse home" className="brand-lockup" href="/dashboard">
+          <span className="brand-mark">C</span>
+          <span className="brand-name">CrewPulse</span>
+        </Link>
+        <div className="sidebar-store">
+          <StorePicker />
+        </div>
+        <nav aria-label="Main navigation" className="sidebar-nav">
+          <p className="nav-caption">WORKSPACE</p>
+          {visibleNavigation.map(({ label, href, icon: Icon }) => {
+            const active = pathname === href || pathname.startsWith(`${href}/`);
+            return (
+              <Link
+                aria-current={active ? "page" : undefined}
+                className={`nav-link${active ? " active" : ""}`}
+                href={href}
+                key={href}
+                onClick={() => setMobileMenuOpen(false)}
+                title={collapsed ? label : undefined}
+              >
+                <Icon aria-hidden="true" size={19} strokeWidth={1.8} />
+                <span>{label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="help-card">
+            <div className="help-icon"><span>?</span></div>
+            <div><strong>Need a hand?</strong><span>Help center</span></div>
+          </div>
+          <div className="profile-chip" title={`${name} · ${workspace.current?.role?.name ?? "No store role"}`}>
+            <div className="avatar">{name.slice(0, 1).toUpperCase()}</div>
+            <div className="profile-copy"><strong>{name}</strong><span>{workspace.current?.role?.name ?? "No store role"}</span></div>
+          </div>
+          <form action={signOut}>
+            <button className="logout-button" type="submit"><LogOut aria-hidden="true" size={15} /><span>Sign out</span></button>
+          </form>
+        </div>
+      </aside>
+
+      <div className="app-content">
+        <header className="topbar">
+          <button
+            aria-label="Open navigation"
+            className="icon-button mobile-menu-button"
+            onClick={() => setMobileMenuOpen(true)}
+            type="button"
+          >
+            <Menu size={20} />
+          </button>
+          <button
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className="icon-button desktop-collapse-button"
+            onClick={() => setCollapsed(!collapsed)}
+            type="button"
+          >
+            <Menu size={19} />
+          </button>
+          <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{navigation.find((item) => pathname.startsWith(item.href))?.label ?? "Overview"}</strong></div>
+          <div className="topbar-store"><StorePicker /></div>
+          <div className="topbar-actions">
+            <label className="search-box">
+              <Search aria-hidden="true" size={17} />
+              <input aria-label="Search (coming soon)" placeholder="Search CrewPulse" readOnly />
+              <kbd>⌘ K</kbd>
+            </label>
+            <ThemeToggle />
+            <button aria-label="Notifications (coming soon)" className="icon-button notification-button" disabled title="Notifications are planned" type="button">
+              <Bell size={19} />
+              <span className="notification-dot" />
+            </button>
+            <div className="topbar-avatar">{name.slice(0, 1).toUpperCase()}</div>
+          </div>
+        </header>
+        <main className="page-content">
+          {previewRoleId !== null && <div className="section-card mb-4" role="status">
+            <strong>Role preview: {debugCatalog?.roles.find((role) => role.id === previewRoleId)?.name ?? "Unnamed role"}.</strong>{" "}
+            Navigation and permission-controlled client UI are simulated; server access and actions use your real permissions.{" "}
+            <button type="button" className="button-outline" onClick={() => setPreviewRoleId(null)}>Exit preview</button>
+          </div>}
+          {children}
+        </main>
+      </div>
+
+      <nav aria-label="Mobile navigation" className="mobile-bottom-nav">
+        {mobileNavigation.map(({ label, href, icon: Icon, mobileLabel }) => (
+          <Link
+            aria-current={pathname === href ? "page" : undefined}
+            className={`mobile-nav-link${pathname === href ? " active" : ""}`}
+            href={href}
+            key={href}
+          >
+            <Icon aria-hidden="true" size={20} />
+            <span>{mobileLabel ?? label}</span>
+          </Link>
+        ))}
+      </nav>
+    </div>
+  );
+}

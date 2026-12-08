@@ -1,0 +1,98 @@
+.team-profile {
+  display: grid;
+  gap: 18px;
+}
+
+.team-profile-back {
+  width: fit-content;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.team-profile-back:hover { color: var(--primary); }
+
+.team-profile-hero,
+.team-profile-card {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  padding: 22px;
+}
+
+.team-profile-hero {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.team-profile-icon {
+  display: grid;
+  width: 68px;
+  height: 68px;
+  flex: 0 0 68px;
+  place-items: center;
+  border-radius: 18px;
+  color: var(--text);
+}
+
+.team-profile-eyebrow {
+  margin: 0 0 6px;
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.team-profile h1 { margin: 0; font-size: clamp(24px, 3vw, 32px); overflow-wrap: anywhere; }
+.team-profile-hero > div > p:last-child { margin: 6px 0 0; color: var(--text-muted); overflow-wrap: anywhere; }
+.team-profile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.team-profile-card h2 { margin: 0; font-size: 18px; }
+.team-profile-card h3 { margin: 0; font-size: 15px; }
+.team-profile-help { margin: 8px 0 0; color: var(--text-muted); font-size: 13px; line-height: 1.5; }
+.team-profile-details { display: grid; gap: 12px; margin: 18px 0 0; }
+.team-profile-details div { display: flex; justify-content: space-between; gap: 16px; }
+.team-profile-details dt { color: var(--text-muted); }
+.team-profile-details dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.team-profile-status { display: inline-block; border-radius: 999px; padding: 3px 9px; background: color-mix(in srgb, var(--text-muted) 15%, var(--surface)); color: var(--text-muted); font-size: 12px; font-weight: 600; }
+.team-profile-status.is-active { background: color-mix(in srgb, #16a34a 15%, var(--surface)); color: var(--text); }
+.team-profile-count { color: var(--text-muted); font-size: 13px; font-weight: 500; }
+.team-profile-people { display: grid; gap: 0; margin: 12px 0 0; padding: 0; list-style: none; }
+.team-profile-people li { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--border); padding: 10px 0; }
+.team-profile-people strong, .team-profile-people small { display: block; overflow-wrap: anywhere; }
+.team-profile-people small { margin-top: 3px; color: var(--text-muted); }
+.team-profile-form { display: grid; gap: 12px; margin-top: 18px; }
+.team-profile-form + .team-profile-form { border-top: 1px solid var(--border); padding-top: 18px; }
+.team-profile-form > label, .team-profile-fields > label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; }
+.team-profile-form input:not([type="checkbox"]), .team-profile-form select, .team-profile-form textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 9px 10px;
+  font: inherit;
+}
+.team-profile-form textarea { min-height: 88px; resize: vertical; }
+.team-profile-form input[type="color"] { height: 44px; padding: 3px; }
+.team-profile-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.team-profile-form button, .team-profile-card > button { justify-self: start; width: fit-content; }
+.team-profile-choices { display: grid; gap: 8px; max-height: 250px; overflow: auto; margin: 0; border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+.team-profile-choices legend { padding: 0 4px; color: var(--text-muted); font-size: 12px; }
+.team-profile-choices label { display: flex; min-height: 44px; align-items: center; gap: 6px; font-size: 13px; overflow-wrap: anywhere; }
+.team-profile-choices label span { color: var(--text-muted); }
+.team-profile-message { margin: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 12px; }
+.team-profile-message.is-error, .team-profile-danger { color: #d33f49; }
+.team-profile button:disabled, .team-profile input:disabled, .team-profile select:disabled, .team-profile textarea:disabled { cursor: not-allowed; opacity: .6; }
+
+@media (max-width: 700px) {
+  .team-profile-grid, .team-profile-fields { grid-template-columns: 1fr; }
+  .team-profile-hero, .team-profile-card { padding: 18px; }
+  .team-profile-hero { align-items: flex-start; }
+  .team-profile-icon { width: 54px; height: 54px; flex-basis: 54px; border-radius: 14px; }
+  .team-profile-choices label { flex-wrap: wrap; }
+}

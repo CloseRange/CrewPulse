@@ -1,0 +1,450 @@
+Project CrewPulse {
+    database_type: 'PostgreSQL'
+    Note: 'Crew management and store operations platform'
+}
+
+// ========================================
+// USERS AND STORES
+// ========================================
+
+Table public.cp_user {
+    id bigint [pk, increment]
+    created_at timestamptz [not null, default: `now()`]
+    username text
+    pin varchar
+    first_name text
+    last_name text
+    last_login_at timestamptz
+    profile_picture integer
+    hire_date timestamptz
+    created_by bigint
+    status smallint [note: '0=Inactive, 1=Active, 2=Suspended, 3=Terminated; NULL is inactive']
+    is_global_admin boolean [not null, default: false]
+    crew_credits integer [note: 'Permanent in-app currency']
+}
+
+Table public.cp_role {
+    id bigint [pk, increment]
+    name text
+    rank integer [note: 'Delegation hierarchy only; permissions control functionality']
+}
+
+Table public.cp_permission {
+    id bigint [pk, increment]
+    key text [not null, unique]
+    name text [not null]
+    description text
+    category text [not null]
+    created_at timestamptz [not null, default: `now()`]
+}
+
+Table public.cp_role_permission {
+    role_id bigint [not null]
+    permission_id bigint [not null]
+
+    indexes {
+        (role_id, permission_id) [pk]
+    }
+}
+
+Table public.cp_store {
+    id bigint [pk, increment]
+    number text
+    name text
+    created_at timestamptz [not null, default: `now()`]
+    address text
+    store_owner bigint
+
+    // Proposed additional fields
+    timezone text [not null, default: 'America/Chicago']
+    business_day_start time [not null, default: '05:00:00']
+    cleaning_tasks_per_team integer [not null, default: 3]
+}
+
+Table public.cp_store_user {
+    user_id bigint [not null]
+    role_id bigint
+    leader_id bigint
+    is_primary boolean
+    is_active boolean
+    joined_at timestamptz
+    store_id bigint [not null]
+    applause_points integer [note: 'Monthly store-specific reward currency']
+
+    indexes {
+        (user_id, store_id) [pk]
+    }
+}
+
+// ========================================
+// TEAMS
+// ========================================
+
+Table public.cp_team {
+    id bigint [pk, increment]
+    store_id bigint [not null]
+    leader_id bigint [not null]
+    name text [not null]
+    description text
+    color varchar(7) [default: '#6366F1']
+    icon text
+    is_active boolean [not null, default: true]
+    created_at timestamptz [not null, default: `now()`]
+
+    indexes {
+        (store_id, name) [unique]
+        (store_id, id) [unique]
+    }
+}
+
+Table public.cp_team_user {
+    team_id bigint [not null]
+    store_id bigint [not null]
+    user_id bigint [not null]
+    joined_at timestamptz [not null, default: `now()`]
+
+    indexes {
+        (team_id, user_id) [pk]
+        user_id
+    }
+}
+
+// ========================================
+// TASK DEFINITIONS
+// ========================================
+
+Table public.cp_task {
+    id bigint [pk, increment]
+    store_id bigint [not null]
+
+    name text [not null]
+    description text
+    category smallint [not null, note: '0=Cleaning, 1=Training, 2=Store-wide, 3=Daily operations, 4=Assigned']
+    subcategory text
+
+    priority smallint [not null, default: 2, note: '0=Low, 1=Normal, 2=High, 3=Urgent']
+    is_optional boolean [not null, default: false]
+
+    completion_mode smallint [not null, default: 0, note: '0=Individual, 1=Collective']
+    approval_mode smallint [not null, default: 0, note: '0=Self, 1=Direct leader, 2=Team leader, 3=Authorized manager']
+    requires_photo boolean [not null, default: false]
+
+    applause_points integer [not null, default: 0]
+    crew_credits integer [not null, default: 0]
+
+    estimated_minutes integer
+    config jsonb [not null, default: `'{}'::jsonb`, note: 'Category-specific configuration']
+
+    is_active boolean [not null, default: true]
+    created_by bigint
+    created_at timestamptz [not null, default: `now()`]
+    updated_at timestamptz [not null, default: `now()`]
+
+    indexes {
+        (store_id, id) [unique]
+        (store_id, category, is_active)
+    }
+
+    Note: 'Reusable task definitions. Active cleaning definitions form the cleaning pool.'
+}
+
+// ========================================
+// TASK LISTS
+// ========================================
+
+Table public.cp_task_list {
+    id bigint [pk, increment]
+    store_id bigint [not null]
+
+    name text [not null]
+    description text
+    category smallint [not null]
+
+    is_active boolean [not null, default: true]
+    created_by bigint
+    created_at timestamptz [not null, default: `now()`]
+
+    indexes {
+        (store_id, id) [unique]
+    }
+}
+
+Table public.cp_task_list_item {
+    list_id bigint [not null]
+    task_id bigint [not null]
+    store_id bigint [not null]
+    sort_order integer [not null, default: 0]
+
+    indexes {
+        (list_id, task_id) [pk]
+    }
+}
+
+// ========================================
+// TASK INSTANCES
+// ========================================
+
+Table public.cp_task_instance {
+    id bigint [pk, increment]
+
+    task_id bigint [not null]
+    store_id bigint [not null]
+    list_id bigint
+
+    name text [not null]
+    description text
+    category smallint [not null]
+    subcategory text
+
+    priority smallint [not null]
+    is_optional boolean [not null]
+
+    completion_mode smallint [not null]
+    approval_mode smallint [not null]
+    requires_photo boolean [not null]
+
+    applause_points integer [not null, default: 0]
+    crew_credits integer [not null, default: 0]
+
+    config jsonb [not null, default: `'{}'::jsonb`]
+
+    available_at timestamptz [not null, default: `now()`]
+    due_at timestamptz
+    business_date date
+
+    status smallint [not null, default: 0, note: '0=Active, 1=Closed, 2=Cancelled']
+    generation_key text [note: 'Prevents duplicate scheduled instances']
+
+    created_by bigint
+    created_at timestamptz [not null, default: `now()`]
+    closed_at timestamptz
+
+    indexes {
+        (store_id, id) [unique]
+        (store_id, generation_key) [unique]
+        (store_id, status)
+        (store_id, business_date)
+    }
+
+    Note: 'Specific occurrence of a reusable task. Settings are copied from the task definition to preserve history.'
+}
+
+// ========================================
+// TASK ASSIGNMENTS
+// ========================================
+
+Table public.cp_task_assignment {
+    id bigint [pk, increment]
+
+    instance_id bigint [not null]
+    store_id bigint [not null]
+
+    assignee_type smallint [not null, note: '0=User, 1=Team, 2=Shared store']
+    user_id bigint
+    team_id bigint
+
+    parent_assignment_id bigint [note: 'Parent assignment for cascading training']
+
+    status smallint [not null, default: 1, note: '0=Locked, 1=Available, 2=In progress, 3=Awaiting approval, 4=Needs correction, 5=Completed, 6=Exempt, 7=Expired, 8=Cancelled']
+
+    assigned_at timestamptz [not null, default: `now()`]
+    assigned_by bigint
+
+    unlocked_at timestamptz
+    due_at timestamptz
+
+    claimed_by bigint
+    claimed_at timestamptz
+
+    submitted_at timestamptz
+
+    completed_by bigint
+    completed_at timestamptz
+
+    verified_by bigint
+    verified_at timestamptz
+
+    rewards_granted_at timestamptz
+
+    indexes {
+        (instance_id, id) [unique]
+        (user_id, status, due_at)
+        (team_id, status)
+        (store_id, status)
+        parent_assignment_id
+    }
+
+    Note: 'Central task completion record. Individual, team, and shared store assignments use the same table.'
+}
+
+// ========================================
+// TASK SUBMISSIONS
+// ========================================
+
+Table public.cp_task_submission {
+    id bigint [pk, increment]
+
+    assignment_id bigint [not null]
+    submitted_by bigint [not null]
+
+    notes text
+    photos "text[]" [not null, default: `'{}'`, note: 'Supabase Storage file paths']
+
+    status smallint [not null, default: 0, note: '0=Pending, 1=Approved, 2=Rejected, 3=Withdrawn']
+
+    reviewed_by bigint
+    reviewed_at timestamptz
+    review_notes text
+
+    created_at timestamptz [not null, default: `now()`]
+
+    indexes {
+        (assignment_id, created_at)
+    }
+
+    Note: 'Tracks completion attempts, photo evidence and manager reviews.'
+}
+
+// ========================================
+// TASK SCHEDULES
+// ========================================
+
+Table public.cp_task_schedule {
+    id bigint [pk, increment]
+
+    store_id bigint [not null]
+
+    task_id bigint
+    list_id bigint
+
+    schedule_type smallint [not null, note: '0=Daily, 1=Weekly, 2=Monthly, 3=Cleaning rotation']
+
+    config jsonb [not null, default: `'{}'::jsonb`]
+
+    last_run_at timestamptz
+    next_run_at timestamptz
+
+    is_active boolean [not null, default: true]
+
+    created_by bigint
+    created_at timestamptz [not null, default: `now()`]
+
+    Note: 'Automatically generates recurring task instances and randomized cleaning assignments.'
+}
+
+// ========================================
+// USER AND STORE RELATIONSHIPS
+// ========================================
+
+Ref: public.cp_user.created_by > public.cp_user.id
+
+Ref: public.cp_store.store_owner > public.cp_user.id
+
+Ref: public.cp_store_user.user_id > public.cp_user.id
+Ref: public.cp_store_user.store_id > public.cp_store.id
+Ref: public.cp_store_user.role_id > public.cp_role.id
+Ref: public.cp_store_user.leader_id > public.cp_user.id
+Ref: public.cp_role_permission.role_id > public.cp_role.id
+Ref: public.cp_role_permission.permission_id > public.cp_permission.id
+
+// ========================================
+// TEAM RELATIONSHIPS
+// ========================================
+
+Ref: public.cp_team.store_id > public.cp_store.id
+Ref: public.cp_team.leader_id > public.cp_user.id
+
+Ref: public.cp_team.(store_id, leader_id) > public.cp_store_user.(store_id, user_id)
+
+Ref: public.cp_team_user.(store_id, team_id) > public.cp_team.(store_id, id)
+Ref: public.cp_team_user.(store_id, user_id) > public.cp_store_user.(store_id, user_id)
+
+// ========================================
+// TASK DEFINITION RELATIONSHIPS
+// ========================================
+
+Ref: public.cp_task.store_id > public.cp_store.id
+Ref: public.cp_task.created_by > public.cp_user.id
+
+// ========================================
+// TASK LIST RELATIONSHIPS
+// ========================================
+
+Ref: public.cp_task_list.store_id > public.cp_store.id
+Ref: public.cp_task_list.created_by > public.cp_user.id
+
+Ref: public.cp_task_list_item.(store_id, list_id) > public.cp_task_list.(store_id, id)
+Ref: public.cp_task_list_item.(store_id, task_id) > public.cp_task.(store_id, id)
+
+// ========================================
+// TASK INSTANCE RELATIONSHIPS
+// ========================================
+
+Ref: public.cp_task_instance.(store_id, task_id) > public.cp_task.(store_id, id)
+Ref: public.cp_task_instance.store_id > public.cp_store.id
+Ref: public.cp_task_instance.(store_id, list_id) > public.cp_task_list.(store_id, id)
+Ref: public.cp_task_instance.created_by > public.cp_user.id
+
+// ========================================
+// TASK ASSIGNMENT RELATIONSHIPS
+// ========================================
+
+Ref: public.cp_task_assignment.(store_id, instance_id) > public.cp_task_instance.(store_id, id)
+
+Ref: public.cp_task_assignment.(store_id, user_id) > public.cp_store_user.(store_id, user_id)
+Ref: public.cp_task_assignment.(store_id, team_id) > public.cp_team.(store_id, id)
+
+Ref: public.cp_task_assignment.(instance_id, parent_assignment_id) > public.cp_task_assignment.(instance_id, id)
+
+Ref: public.cp_task_assignment.assigned_by > public.cp_user.id
+Ref: public.cp_task_assignment.claimed_by > public.cp_user.id
+Ref: public.cp_task_assignment.completed_by > public.cp_user.id
+Ref: public.cp_task_assignment.verified_by > public.cp_user.id
+
+// ========================================
+// TASK SUBMISSION RELATIONSHIPS
+// ========================================
+
+Ref: public.cp_task_submission.assignment_id > public.cp_task_assignment.id
+Ref: public.cp_task_submission.submitted_by > public.cp_user.id
+Ref: public.cp_task_submission.reviewed_by > public.cp_user.id
+
+// ========================================
+// TASK SCHEDULE RELATIONSHIPS
+// ========================================
+
+Ref: public.cp_task_schedule.store_id > public.cp_store.id
+Ref: public.cp_task_schedule.(store_id, task_id) > public.cp_task.(store_id, id)
+Ref: public.cp_task_schedule.(store_id, list_id) > public.cp_task_list.(store_id, id)
+Ref: public.cp_task_schedule.created_by > public.cp_user.id
+
+// ========================================
+// VISUAL TABLE GROUPS
+// ========================================
+
+TableGroup organization {
+    public.cp_user
+    public.cp_role
+    public.cp_permission
+    public.cp_role_permission
+    public.cp_store
+    public.cp_store_user
+}
+
+TableGroup teams {
+    public.cp_team
+    public.cp_team_user
+}
+
+TableGroup task_definitions {
+    public.cp_task
+    public.cp_task_list
+    public.cp_task_list_item
+    public.cp_task_schedule
+}
+
+TableGroup task_execution {
+    public.cp_task_instance
+    public.cp_task_assignment
+    public.cp_task_submission
+}

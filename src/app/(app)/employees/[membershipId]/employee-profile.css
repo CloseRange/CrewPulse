@@ -1,0 +1,351 @@
+.employee-profile {
+  display: grid;
+  gap: 20px;
+}
+
+.employee-profile-back {
+  width: fit-content;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.employee-profile-back:hover {
+  color: var(--primary);
+}
+
+.employee-profile-hero {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  padding: 24px;
+}
+
+.employee-profile-avatar {
+  display: grid;
+  width: 72px;
+  height: 72px;
+  flex: 0 0 72px;
+  place-items: center;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--primary) 15%, var(--surface));
+  color: var(--primary);
+  font-size: 25px;
+  font-weight: 750;
+}
+
+.employee-profile-eyebrow {
+  margin: 0 0 6px;
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.employee-profile-hero h1 {
+  margin: 0;
+  font-size: clamp(24px, 3vw, 32px);
+  font-weight: 750;
+  letter-spacing: -.035em;
+}
+
+.employee-profile-hero-detail {
+  margin: 5px 0 0;
+  color: var(--text-muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.employee-profile-content {
+  display: grid;
+  gap: 16px;
+}
+
+.employee-profile-management-inline,
+.employee-profile-dialog-content {
+  display: grid;
+  gap: 16px;
+}
+
+.employee-profile-manage-button {
+  width: 100%;
+}
+
+.employee-profile-management-dialog {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  max-width: 100vw;
+  height: 100%;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  overflow: auto;
+  background: var(--page);
+  color: var(--text);
+}
+
+.employee-profile-management-dialog::backdrop {
+  background: var(--page);
+}
+
+.employee-profile-dialog-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  padding: 12px 16px;
+}
+
+.employee-profile-dialog-header h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.employee-profile-dialog-content {
+  padding: 16px 16px max(16px, env(safe-area-inset-bottom));
+}
+
+.employee-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.employee-profile-card {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  padding: 22px;
+}
+
+.employee-profile-card h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -.02em;
+}
+
+.employee-profile-description {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.employee-profile-details-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 16px;
+  margin: 22px 0 0;
+}
+
+.employee-profile-details-list dt {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.employee-profile-details-list dd {
+  overflow-wrap: anywhere;
+  margin: 5px 0 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.employee-profile-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 99px;
+  padding: 4px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.employee-profile-status::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+
+.employee-profile-status.is-active {
+  background: color-mix(in srgb, var(--success) 12%, var(--surface));
+  color: #16703b;
+}
+
+:root[data-theme="dark"] .employee-profile-status.is-active {
+  color: var(--success);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .employee-profile-status.is-active {
+    color: var(--success);
+  }
+}
+
+.employee-profile-status.is-inactive {
+  background: color-mix(in srgb, var(--text-muted) 13%, var(--surface));
+  color: var(--text-muted);
+}
+
+.employee-profile-memberships {
+  display: grid;
+  gap: 0;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.employee-profile-memberships li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid var(--border);
+  padding: 12px 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.employee-profile-memberships small {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.employee-profile-notice {
+  margin: 18px 0 0;
+  border-radius: 8px;
+  background: var(--surface-raised);
+  padding: 12px;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.employee-profile-form {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  border-top: 1px solid var(--border);
+  margin-top: 20px;
+  padding-top: 20px;
+  scroll-margin-top: 24px;
+}
+
+.employee-profile-form h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.employee-profile-form .employee-profile-description {
+  margin: 0;
+}
+
+.employee-profile-fields {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.employee-profile-single-field {
+  max-width: 360px;
+}
+
+.employee-profile-form .field-input {
+  min-width: 0;
+}
+
+.employee-profile-danger {
+  color: var(--error);
+}
+
+.employee-profile-form button[id] {
+  scroll-margin-top: 24px;
+}
+
+.employee-profile-feedback:empty {
+  display: none;
+}
+
+.employee-profile-feedback {
+  position: sticky;
+  bottom: 12px;
+  z-index: 1;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 12px 16px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.employee-profile-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 760px) {
+  .employee-profile-management-inline {
+    display: none;
+  }
+
+  .employee-profile-management-dialog .employee-profile-form,
+  .employee-profile-management-dialog .employee-profile-form button[id] {
+    scroll-margin-top: 85px;
+  }
+
+  .employee-profile-grid,
+  .employee-profile-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .employee-profile-fields {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .employee-profile-hero,
+  .employee-profile-card {
+    padding: 18px;
+  }
+
+  .employee-profile-avatar {
+    width: 56px;
+    height: 56px;
+    flex-basis: 56px;
+    border-radius: 16px;
+    font-size: 20px;
+  }
+
+  .employee-profile-grid,
+  .employee-profile-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .employee-profile-form button {
+    width: 100%;
+  }
+}
