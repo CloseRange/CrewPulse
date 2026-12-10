@@ -18,7 +18,7 @@ export const navigation: NavigationItem[] = [
   { label: "Approvals", href: "/approvals", icon: ShieldCheck, requirement: { any: ["tasks.verify", "tasks.verify_all"] } },
   { label: "Employees", href: "/employees", icon: Users, requirement: { permission: "employees.view" } },
   { label: "Teams", href: "/teams", icon: UsersRound, requirement: { permission: "teams.view" } },
-  { label: "Training", href: "/training", icon: GraduationCap, requirement: { any: ["certifications.view", "tasks.manage_training"] } },
+  { label: "Training", href: "/training", icon: GraduationCap, mobileLabel: "Training" },
   { label: "Communication", href: "/communication", icon: MessageSquare, requirement: { permission: "communication.view" }, mobileLabel: "Chat" },
   { label: "Recognition", href: "/recognition", icon: Award, requirement: { permission: "recognition.view" }, mobileLabel: "Awards" },
   { label: "Reports", href: "/reports", icon: BarChart3, requirement: { any: ["reports.view", "reports.view_all_stores"] } },

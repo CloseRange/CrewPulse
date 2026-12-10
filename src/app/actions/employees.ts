@@ -62,6 +62,7 @@ export async function manageEmployee(input: unknown): Promise<{ error?: string; 
     ];
     return { error: expected.some((message) => error.message.includes(message)) ? error.message : "The employee change could not be saved." };
   }
-  revalidatePath(isRoleChange ? "/" : "/employees", "layout");
+  const changesAvailability = ["deactivate_membership", "reactivate_membership", "deactivate_account", "reactivate_account"].includes(change.operation);
+  revalidatePath(isRoleChange || changesAvailability ? "/" : "/employees", "layout");
   return { success: "Employee change saved.", employeeId: typeof result === "number" ? result : undefined };
 }

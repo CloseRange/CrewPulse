@@ -15,7 +15,7 @@ import {
   Store, Sword, Swords, Syringe, Target, Tent, ThumbsDown, ThumbsUp,
   Toolbox, Transgender, Trash2, Trophy, Turtle, User, UsersRound, Utensils,
   Vault, VenetianMask, Venus, VenusAndMars, Volleyball, Volume, Volume2, VolumeX,
-  WavesHorizontal, Waypoints, Worm, Wrench, Zap, ZodiacCancer,
+  WavesHorizontal, Waypoints, Worm, Wrench, Zap, ZodiacCancer, Moon, Crown, Leaf
 } from "lucide-react";
 
 export const teamIcons = {
@@ -155,4 +155,7 @@ export const teamIcons = {
   "flag": Flag,
   "award": Award,
   "sparkles": Sparkles,
+  "moon": Moon,
+  "crown": Crown,
+  "leaf": Leaf
 };

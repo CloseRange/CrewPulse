@@ -10,8 +10,10 @@ import { useConfirmation, type ConfirmationOptions } from "@/components/confirma
 import { usePermissions } from "@/components/permission-context";
 import { RoleBadge } from "@/components/role-badge";
 import { TeamDialog } from "@/components/team-dialog";
+import { ProfileTrainingView } from "@/components/profile-training";
 import type { WorkspaceContext } from "@/lib/authorization";
 import type { Employee, EmployeeDirectory, EmployeeMembership } from "@/lib/employees";
+import type { ProfileTraining } from "@/lib/profile-training";
 import { hasPermission } from "@/lib/permissions";
 import { getTeamColor, getTeamIcon } from "@/lib/team-appearance";
 
@@ -20,7 +22,7 @@ type ProfileTeam = {
   leaderId: number; canManage: boolean; member: boolean;
 };
 type Dialog = "edit" | "role" | "leader" | "username" | "pin" | "store" | "account" | "teams" | null;
-type Tab = "overview" | "stores" | "account";
+type Tab = "overview" | "stores" | "account" | "training";
 
 function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "?";
@@ -30,9 +32,9 @@ function Avatar({ name }: { name: string }) {
   return <span className="employee-profile-person-avatar" aria-hidden="true">{initials(name)}</span>;
 }
 
-export function EmployeeManagement({ employee, directory, workspace, memberships, teams }: {
+export function EmployeeManagement({ employee, directory, workspace, memberships, teams, training = null }: {
   employee: Employee; directory: EmployeeDirectory; workspace: WorkspaceContext;
-  memberships: EmployeeMembership[]; teams: ProfileTeam[] | null;
+  memberships: EmployeeMembership[]; teams: ProfileTeam[] | null; training?: ProfileTraining | null;
 }) {
   const router = useRouter();
   const { workspace: liveWorkspace, displayPermissions, loading } = usePermissions();
@@ -67,6 +69,12 @@ export function EmployeeManagement({ employee, directory, workspace, memberships
   const visibleTeams = teams?.filter((team) => team.member) ?? [];
   const status = ({ 0: "Deactivated", 1: "Active", 2: "Suspended", 3: "Terminated" } as Record<number, string>)[employee.status ?? -1] ?? "Unavailable";
 
+  useEffect(() => {
+    function openTraining() { if (training && window.location.hash === "#training") setTab("training"); }
+    openTraining();
+    window.addEventListener("hashchange", openTraining);
+    return () => window.removeEventListener("hashchange", openTraining);
+  }, [training]);
   useEffect(() => {
     function openAnchor() {
       const anchors: Record<string, Dialog> = {
@@ -160,8 +168,11 @@ export function EmployeeManagement({ employee, directory, workspace, memberships
     <nav className="employee-profile-tabs" aria-label="Employee profile sections">
       <button type="button" aria-current={tab === "overview" ? "page" : undefined} onClick={() => setTab("overview")}>Overview</button>
       <button type="button" aria-current={tab === "stores" ? "page" : undefined} onClick={() => setTab("stores")}>Store memberships</button>
+      {training && (employee.id === workspace.user.id || can("training.manage")) && <button type="button" aria-current={tab === "training" ? "page" : undefined} onClick={() => setTab("training")}>Training</button>}
       {employee.canViewManagement && <button type="button" aria-current={tab === "account" ? "page" : undefined} onClick={() => setTab("account")}>Account</button>}
     </nav>
+    {tab === "training" && training && (employee.id === workspace.user.id || can("training.manage")) &&
+      <ProfileTrainingView data={training} userId={employee.id} canManage={training.canManage && can("training.manage")} />}
     {tab === "overview" && <div className="employee-profile-columns">
       <div className="employee-profile-column">
         <section className="employee-profile-card">

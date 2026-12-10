@@ -181,4 +181,31 @@ test("team mutations enforce permission, reporting scope and leader invariants",
     await call(1, 11, "deactivate", team);
     await db.exec("update cp_store_user set is_active=false where user_id=2 and store_id=11");
   });
+  await t.test("inactive team links are removed without returning on reactivation", async () => {
+    await db.exec(`
+      insert into cp_user values (10,1,false),(11,1,false);
+      insert into cp_store_user values
+        (10,11,3,1,true,true),(10,12,3,8,true,false),(11,11,3,1,true,true);
+      insert into cp_team (id,store_id,leader_id,name,is_active) values
+        (200,11,1,'Cleanup North',true),(201,12,8,'Cleanup South',true);
+      insert into cp_team_user (team_id,store_id,user_id) values
+        (200,11,10),(201,12,10),(200,11,11),(200,11,6);
+    `);
+    await db.exec(await fs.readFile(new URL("../supabase/migrations/20261208190000_cp_inactive_team_memberships.sql", import.meta.url), "utf8"));
+    assert.deepEqual(await members(200), [1, 10, 11]);
+    await db.exec("update cp_store_user set is_active=false where user_id=10 and store_id=11");
+    assert.deepEqual(await members(200), [1, 11]);
+    assert.deepEqual(await members(201), [8, 10]);
+    await assert.rejects(db.exec("insert into cp_team_user (team_id,store_id,user_id) values (200,11,10)"), /active account and store membership/);
+    await db.exec("update cp_store_user set is_active=true where user_id=10 and store_id=11");
+    assert.deepEqual(await members(200), [1, 11]);
+    await db.exec("update cp_user set status=0 where id=10");
+    assert.deepEqual(await members(201), [8]);
+    await db.exec("update cp_user set status=1 where id=10");
+    assert.deepEqual(await members(201), [8]);
+    await db.exec("delete from cp_store_user where user_id=11 and store_id=11");
+    assert.deepEqual(await members(200), [1]);
+    await assert.rejects(db.exec("update cp_user set status=0 where id=1"), /Reassign or deactivate active teams/);
+    assert.deepEqual(await members(200), [1]);
+  });
 });

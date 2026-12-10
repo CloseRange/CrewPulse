@@ -6,11 +6,11 @@ Add editable employee profiles, hierarchy controls, store setup and switching, c
 
 ## 2. Shared task engine
 
-Implement templates, category configuration, assignments, task lists, attachments, deadlines, recurrence, status history, evidence, comments, exemptions, and manager verification. Build cleaning, training, store-wide, daily-operations, and manually assigned workflows as configuration and policy layers over shared primitives.
+Implement ordinary task templates, category configuration, assignments, task lists, attachments, deadlines, recurrence, status history, evidence, comments, exemptions, and manager verification. Training is a separate system and is not an ordinary task category.
 
 ## 3. Training and operational accountability
 
-Add cascading training assignments and role-based time windows; daily business-day generation; reporting hierarchy views; approvals and overdue tracking; private storage for evidence.
+Extend training and ordinary tasks separately; add daily business-day generation, reporting hierarchy views, approvals, and private storage for evidence.
 
 ## 4. Communication and recognition
 

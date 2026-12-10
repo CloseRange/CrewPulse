@@ -14,7 +14,7 @@ Employee mutations use the `cp_employee_management` migration's server-only tran
 
 The `cp_employee_role_assignment` and `cp_employee_role_rpc` migrations enable role changes that validate existing reporting relationships: a leader must rank above their reports. Bulk role and leader changes validate up to 100 selected employees in one transaction; a rejected target leaves all selections unchanged. Directory management and crew counts use the visible employees' role ranks (above zero and zero respectively); unknown ranks are excluded.
 
-Store activation changes only the selected membership. Account deactivation disables access to every store. Active direct reports must be reassigned before their leader's store membership is deactivated, and in every store before their leader's account is deactivated. Reactivation requires an active assigned leader where one is set. Profiles show management details only for the employee, their reporting hierarchy, or actors with `employees.view_all`; store memberships are limited to stores the actor may view. Task, training, reporting and other unfinished modules remain previews.
+Store activation changes only the selected membership. Account deactivation disables access to every store. Active direct reports must be reassigned before their leader's store membership is deactivated, and in every store before their leader's account is deactivated. Reactivation requires an active assigned leader where one is set. Profiles show management details only for the employee, their reporting hierarchy, or actors with `employees.view_all`; store memberships are limited to stores the actor may view.
 
 Employees may open their own profile without `employees.view`; viewing another employee's profile requires that permission. Each displayed store membership uses that store's visibility and reporting scope, including for Applause balances. Team details require `teams.view`, and profile team changes use the same checked team operations as the Teams page.
 
@@ -34,6 +34,59 @@ legacy teams are described in [DATABASE.md](./DATABASE.md).
 Reactivation requires `teams.deactivate`, the same team scope, and an active leader.
 Team and store Applause totals are unavailable if any included balance is hidden by
 employee visibility rules or is NULL. These totals are current balances, not competition scores.
+
+Training is separate from task assignments. Active store members can access only their
+own learning and trainee assignments; `training.manage` grants creation, launch, and
+management within the actor's current reporting scope and rank. The migration copies
+existing `tasks.manage_training` grants to `training.manage`. Rollouts snapshot authorized
+reporting paths, including intermediate supervisors; each recipient must confirm training
+before their children unlock. Excluded supervisors with included descendants and missing
+reporting roots must be resolved before launch. Deadlines start on unlock. The assigned
+trainer or an authorized manager can reopen disputes; exempt or cancelled assignments do
+not unlock descendants. A pending
+assignment can be explicitly reassigned only to an active, completed trainer within the
+manager's scope; its earlier trainer and state remain in the audit event. Store switching
+and account status are rechecked for every mutation.
+
+`training.manage` also controls Training Group management and employee assignment.
+The target must be an active lower-ranked employee in the manager's reporting scope
+(or `employees.manage_all` scope). The trainer must be an active higher-ranked
+manager with `training.manage`, in the target's reporting chain, who completed every
+exact training version in the group. Individual requirements use the same
+trainer-conducts / recipient-confirms workflow and do not unlock subordinates.
+
+The Training Library completion indicator counts distinct active employees with a
+completed assignment for the current training version. Employees with an active account
+and store membership are included even if they have no assignment. Managers with
+`employees.view_all` see store-wide totals; other training managers see themselves and
+employees they can manage. Older versions do not count toward the current version.
+
+Assigned Tasks use the existing task permissions and the selected active store.
+Creating requires both `tasks.create` and `tasks.assign`; individual recipients must
+be the actor or lower-ranked reports unless `tasks.assign_store` expands scope.
+Team assignment is rejected if any active team member is outside that scope. Collective
+completion also requires `tasks.complete_shared`, and only original, non-exempt
+recipients who remain active members can submit. Configuring nonzero rewards requires
+the corresponding `points.award_applause` or `points.award_credits` permission.
+Individual store-wide creation requires `tasks.assign_store` and assigns active
+members of the selected store. Checklist updates require current task submission
+eligibility, and a submitted checklist is locked until returned for correction.
+Shared store task creation also requires `tasks.assign_store`; current active
+members with both `tasks.submit` and `tasks.complete_shared` can contribute and
+submit. Shared rewards go only to the submitter.
+Store-wide role exclusions are evaluated against the current store role, including
+after a role change, for task visibility, evidence, completion, management, and
+approval. Excluded individual assignments do not count as outstanding in the
+management display. Recurring creation uses the same assignment and reward permissions;
+generation rechecks the creator's current permissions and assignment scope. Editing,
+pausing, resuming, or ending a schedule requires `tasks.edit` and management scope over
+its original assignment. Reopening a missed occurrence requires
+`tasks.override_deadline` and management scope.
+Review requires `tasks.verify` in the submitter's active reporting chain, or
+`tasks.verify_all` for the store, and a higher rank; self-approval is never allowed.
+Management actions require their specific permission and assignment scope. Task
+details and evidence are filtered server-side independently of role preview.
+The management progress display counts only assignments visible to the current user.
 
 ## Permission catalog
 
@@ -140,7 +193,7 @@ The following assignments are the database snapshot inspected during implementat
 | tasks.manage_daily | Configure recurring daily operations | Selected authorized store. | General Manager |
 | tasks.manage_lists | Create and modify reusable task lists | Selected authorized store. | General Manager |
 | tasks.manage_schedules | Configure automatic task generation | Selected authorized store. | General Manager |
-| tasks.manage_training | Configure cascading training assignments | Selected authorized store. | General Manager |
+| tasks.manage_training | Legacy training permission retained for compatibility | Copied to `training.manage` by the training migration. | General Manager |
 | tasks.override_deadline | Modify existing assignment deadlines | Selected authorized store. | General Manager |
 | tasks.reassign | Change existing task assignments | Selected authorized store. | Assistant Manager, General Manager |
 | tasks.submit | Submit task completion and evidence | Selected authorized store. | Assistant Manager, General Manager, Team Lead, Team Member |
@@ -155,3 +208,4 @@ The following assignments are the database snapshot inspected during implementat
 | teams.edit | Modify team information | Selected authorized store. | Assistant Manager, General Manager |
 | teams.manage_members | Add and remove team members | Selected authorized store. | Assistant Manager, General Manager |
 | teams.view | View teams and members | Selected authorized store. | Assistant Manager, General Manager, Team Lead, Team Member |
+| training.manage | Create and manage training rollouts | Selected store, reporting scope, and rank. | Copied from existing `tasks.manage_training` grants |

@@ -34,7 +34,8 @@ export async function getEmployeeDirectory(workspace: WorkspaceContext) {
   const roleIds = [...new Set(memberships.flatMap((member) => member.role_id ? [member.role_id] : []))];
   const roles = roleIds.length ? await readPages(z.array(roleSchema), (start, end) => db.from("cp_role")
     .select("id,name,rank").in("id", roleIds).order("id").range(start, end), "employee roles") : [];
-  const activeRelationships = memberships.filter((member) => member.is_active === true)
+  const activeRelationships = memberships.filter((member) => member.is_active === true &&
+    users.some((user) => user.id === member.user_id && user.status === 1))
     .map((member) => ({ userId: member.user_id, leaderId: member.leader_id }));
   const reports = new Set(subordinateIds(activeRelationships, workspace.user.id));
   const hasViewAll = hasPermission(current.permissions, "employees.view_all");
@@ -44,7 +45,7 @@ export async function getEmployeeDirectory(workspace: WorkspaceContext) {
     if (!user) throw new Error(`Employee ${member.user_id} for a store membership was not found.`);
     const role = roles.find((item) => item.id === member.role_id) ?? null;
     if (member.role_id !== null && !role) throw new Error(`Role ${member.role_id} for an employee was not found.`);
-    const inTree = reports.has(member.user_id) || (member.is_active !== true &&
+    const inTree = reports.has(member.user_id) || ((member.is_active !== true || user.status !== 1) &&
       member.leader_id !== null && (member.leader_id === workspace.user.id || reports.has(member.leader_id)));
     const canViewManagement = member.user_id === workspace.user.id || inTree || hasViewAll;
     if (!canViewManagement && (member.is_active !== true || user.status !== 1)) return [];
@@ -66,6 +67,7 @@ export async function getEmployeeDirectory(workspace: WorkspaceContext) {
       leaderId: member.leader_id,
       leaderName: leader ? [leader.first_name, leader.last_name].filter(Boolean).join(" ") || "Crew member" : null,
       membershipActive: member.is_active === true,
+      isActive: member.is_active === true && user.status === 1,
       primary: canViewManagement || canManage ? member.is_primary === true : false,
       canViewManagement, canManage,
     }];

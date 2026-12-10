@@ -29,7 +29,7 @@ Role definitions, permission definitions, permission assignments, and delegable-
 
 ## Future module boundaries
 
-Future task, training, communication, recognition, analytics, and notification modules should own their domain services and data access while using shared identity, store scope, audit logging, and event conventions. Task categories are planned as configurations of one task/assignment/verification model rather than separate engines. Point balances should be derived from an immutable ledger. Event consumers and achievement rules are future work and are not represented as working features today.
+Training owns separate definitions, rollouts, assignments, and audit events. Its two-party confirmation and reporting cascade do not use task assignments. The legacy task category identifier for training remains reserved for compatibility, but is not offered for ordinary task creation. Other future modules should own their domain services while sharing identity, store scope, and authorization. Point balances should be derived from an immutable ledger; event consumers and achievement rules remain future work.
 
 ## Operational and security risks
 

@@ -143,8 +143,10 @@ export function EmployeeDirectoryView({ directory, workspace }: { directory: Emp
   const [message, setMessage] = useState("");
   const [pending, startTransition] = useTransition();
   const { confirm, confirmationDialog } = useConfirmation();
-  const employees = directory.employees;
-  const leaders = employees.filter((employee) => employee.membershipActive && (employee.status === null || employee.status === 1));
+  const activeEmployees = directory.employees.filter((employee) => employee.isActive);
+  const showInactive = membership === "false" || (account !== "" && account !== "Active");
+  const employees = showInactive ? directory.employees : activeEmployees;
+  const leaders = activeEmployees;
   const assignedLeaderIds = new Set(employees.flatMap((employee) => employee.leaderId === null ? [] : [employee.leaderId]));
   const filterLeaders = employees.filter((employee) => assignedLeaderIds.has(employee.id));
   const roles = [...new Map(employees.filter((employee) => employee.roleId !== null).map((employee) => [employee.roleId, employee.roleName])).entries()];
@@ -162,12 +164,12 @@ export function EmployeeDirectoryView({ directory, workspace }: { directory: Emp
   const pageCount = Math.max(1, Math.ceil(sorted.length / pageSize));
   const currentPage = Math.min(page, pageCount);
   const pageEmployees = sorted.slice((currentPage - 1) * pageSize, currentPage * pageSize);
-  const selectedIds = selected.filter((id) => filtered.some((employee) => employee.id === id && employee.canManage && employee.membershipActive));
-  const pageSelectable = pageEmployees.filter((employee) => employee.canManage && employee.membershipActive);
+  const selectedIds = selected.filter((id) => filtered.some((employee) => employee.id === id && employee.canManage && employee.isActive));
+  const pageSelectable = pageEmployees.filter((employee) => employee.canManage && employee.isActive);
   const filtersActive = Boolean(query || role || leader || account || membership);
-  const managementCount = employees.filter((employee) => employee.roleRank != null && employee.roleRank > 0).length;
-  const crewCount = employees.filter((employee) => employee.roleRank === 0).length;
-  const unknownRankCount = employees.filter((employee) => employee.roleRank == null || employee.roleRank < 0).length;
+  const managementCount = activeEmployees.filter((employee) => employee.roleRank != null && employee.roleRank > 0).length;
+  const crewCount = activeEmployees.filter((employee) => employee.roleRank === 0).length;
+  const unknownRankCount = activeEmployees.filter((employee) => employee.roleRank == null || employee.roleRank < 0).length;
 
   function filterChanged(update: () => void) {
     update();
@@ -242,7 +244,7 @@ export function EmployeeDirectoryView({ directory, workspace }: { directory: Emp
     </header>
     <div className="directory-stats" aria-label="Employee summary">
       {[
-        { label: "Total employees", value: employees.length, Icon: Users },
+        { label: "Total employees", value: activeEmployees.length, Icon: Users },
         { label: "Management", value: managementCount, Icon: ShieldCheck },
         { label: "Crew members", value: crewCount, Icon: UserRound },
         { label: "Direct reports", value: employees.filter((item) => item.leaderId === workspace.user.id).length, Icon: Network },
@@ -300,7 +302,7 @@ export function EmployeeDirectoryView({ directory, workspace }: { directory: Emp
                     {sortHeading(({ name: "Employee", role: "Role", leader: "Reports to", status: "Status" })[key], key)}</th>)}<th>Actions</th>
                 </tr></thead>
                 <tbody>{pageEmployees.map((employee) => <tr key={employee.id}>
-                  {canSelect && <td>{employee.canManage && employee.membershipActive && <label className="directory-checkbox"><input type="checkbox" aria-label={`Select ${employee.name}`}
+                  {canSelect && <td>{employee.canManage && employee.isActive && <label className="directory-checkbox"><input type="checkbox" aria-label={`Select ${employee.name}`}
                     checked={selectedIds.includes(employee.id)} onChange={(event) => toggleSelected(employee.id, event.target.checked)} /></label>}</td>}
                   <td><EmployeeIdentity employee={employee} /></td>
                   <td><RoleBadge name={employee.roleName} /></td>
@@ -310,7 +312,7 @@ export function EmployeeDirectoryView({ directory, workspace }: { directory: Emp
                 </tr>)}</tbody>
               </table></div>
               <div className="mobile-employee-list directory-mobile-list">{pageEmployees.map((employee) => <article className="directory-mobile-card" key={employee.id}>
-                {selectionMode && employee.canManage && employee.membershipActive && <label className="directory-checkbox"><input type="checkbox" aria-label={`Select ${employee.name}`}
+                {selectionMode && employee.canManage && employee.isActive && <label className="directory-checkbox"><input type="checkbox" aria-label={`Select ${employee.name}`}
                   checked={selectedIds.includes(employee.id)} onChange={(event) => toggleSelected(employee.id, event.target.checked)} /></label>}
                 <div className="directory-mobile-main"><EmployeeIdentity employee={employee} />
                   <div className="directory-mobile-meta"><RoleBadge name={employee.roleName} /><EmployeeStatus employee={employee} /></div>

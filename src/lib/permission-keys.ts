@@ -113,6 +113,7 @@ export const permissionKeys = [
   "teams.edit",
   "teams.manage_members",
   "teams.view",
+  "training.manage",
 ] as const;
 
 export type PermissionKey = (typeof permissionKeys)[number];

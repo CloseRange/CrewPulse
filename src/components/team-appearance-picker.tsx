@@ -8,12 +8,13 @@ function iconLabel(name: string | null) {
   return name === null ? "Default" : name.replace(/-/g, " ");
 }
 
-export function TeamAppearancePicker({ icon, color, onIconChange, onColorChange, disabled = false }: {
+export function TeamAppearancePicker({ icon, color, onIconChange, onColorChange, disabled = false, label = "Team appearance" }: {
   icon: string | null;
   color: string;
   onIconChange: (icon: string) => void;
   onColorChange: (color: string) => void;
   disabled?: boolean;
+  label?: string;
 }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -32,7 +33,7 @@ export function TeamAppearancePicker({ icon, color, onIconChange, onColorChange,
       <span className="team-appearance-preview-icon" style={{ color: getTeamColor(color), backgroundColor: `${getTeamColor(color)}1a` }}>
         {createElement(getTeamIcon(icon), { size: 24, "aria-hidden": true })}
       </span>
-      <span><strong>Team appearance</strong><small>Selected icon: {iconLabel(icon)}</small></span>
+      <span><strong>{label}</strong><small>Selected icon: {iconLabel(icon)}</small></span>
       <button type="button" className="button-outline" disabled={disabled} onClick={() => setOpen(true)}>Change icon</button>
     </div>
     <dialog ref={dialogRef} className="directory-dialog team-icon-dialog" aria-label="Choose an icon"

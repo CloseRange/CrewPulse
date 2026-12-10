@@ -33,6 +33,173 @@ valid active leaders. It also prevents offboarding an active team leader until t
 teams are reassigned or deactivated. Teams deactivated during repair remain inactive after a leader is reassigned.
 Apply `20261208130000_cp_team_icons.sql` afterward to enable the complete team icon catalog.
 Apply `20261208140000_cp_team_reactivation.sql` to enable authorized team reactivation.
+Apply `20261208150000_cp_training.sql` after the preceding `cp_` migrations to install
+independent training definitions, material links, rollouts, assignments, audit events,
+and checked service-role operations. The migration copies existing `tasks.manage_training`
+role grants to the new `training.manage` permission without removing the legacy key.
+Material records are HTTP(S) links, not file uploads. Existing task category identifiers
+and data are unchanged. Review this migration against an isolated copy before deployment.
+Apply `20261208160000_cp_training_trainer_dispute.sql` after the training migration to
+allow an active assigned trainer to reopen their own disputed claims; completion still
+requires the recipient's confirmation. The selected store's `cp_store.timezone` must
+contain a valid IANA time zone for training deadlines.
+Apply `20261208170000_cp_training_cascade.sql` to enable automatic cascading
+previews and launches. This migration is independent of Training Groups; it checks
+the current hierarchy and exclusions again under lock at launch.
+Apply `20261208180000_cp_training_groups.sql` afterward for Training Groups, group
+assignments, immutable training versions, and individual training requirements.
+Existing rollouts are backfilled to version 1 of their current definition; later
+edits create a new version. Group assignments snapshot group metadata and link each
+ordered requirement to its exact training version and an existing or new assignment.
+New individual requirements use the qualified trainer's existing completed assignment
+as their parent and do not cascade. A group assignment can reuse an equivalent active
+or completed requirement, unless retraining is explicitly requested.
+The Training Library calculates completion from distinct employees with completed
+assignments for the current version, including both cascade and individual assignments.
+Its denominator excludes inactive accounts and store memberships. Before versioning is
+installed, completion is calculated from legacy rollouts for the training definition.
+Apply `20261208190000_cp_inactive_team_memberships.sql` after the team management
+migrations. It removes existing team links for inactive accounts and store memberships,
+and removes those links on future deactivation. Reactivation does not restore team
+membership; an authorized manager must add the employee again. Active team leaders
+must still be reassigned or their teams deactivated before offboarding. Existing
+training assignments and history are not changed.
+Apply `20261208200000_cp_task_table_security.sql` after `cp_authorization` to
+protect the existing task, instance, assignment and submission tables. The migration
+enables RLS and revokes direct browser-role access; task operations must use the
+authorized server. It does not create the Assigned Tasks workflow.
+Apply `20261208201000_cp_assigned_tasks_foundation.sql` afterward to install the
+Assigned Tasks checked operations, collective-recipient snapshots, reward ledger,
+and private `cp-task-evidence` Storage bucket. It runs in a transaction and does
+not modify existing task or training records. Review and test it in an isolated
+environment before deployment; Supabase Storage must be installed with RLS enabled.
+Evidence is accessed through authorized server routes, not public bucket URLs.
+Rewards are credited atomically once per completed assignment; a collective task
+rewards its submitter only. Null balances cannot receive nonzero rewards.
+Reassignment retains the prior cancelled assignment and its submission history.
+Only original collective recipients who remain active members can act or receive
+rewards, and new team members do not inherit an existing assignment.
+Apply `20261209110000_cp_task_availability.sql` to enforce the existing task instance's
+`available_at` timestamp for starts, submissions, and actionable notifications.
+It preserves existing deadlines and adds internal business-day calculations using the
+live `cp_store.business_day_start`, `cp_store.buisness_day_end` (existing spelling),
+and `cp_store.timezone` columns. Equal start and end times represent a 24-hour day;
+nonexistent DST times shift forward and repeated local times use the later occurrence.
+The checked one-time creation and preview operations use those store hours and
+the selected business date, saving the resolved timestamps and business date on
+the instance. Immediate or store-local scheduled availability is supported.
+Recurring task creation is not installed by this migration.
+Apply `20261209120000_cp_task_checklists.sql` after the availability migration to
+enable optional ordered checklists and individual store-wide assignments. Definitions
+are copied into occurrence requirements; progress is stored per assignment, while
+events and submission snapshots retain completion attribution and evidence history.
+Checklist writes and selective returns use checked server-only operations, and a
+submission trigger rejects incomplete requirements. Individual store-wide creation
+requires `tasks.assign_store` and snapshots active employees in the selected store;
+the existing 500-recipient limit applies.
+`20261209130000_cp_shared_store_tasks.sql` adds one shared assignment per store task.
+Active members of that store with `tasks.submit` and `tasks.complete_shared` can
+contribute or submit; the submitter receives the one-time reward. Unlike team
+assignments, eligibility follows current active store membership rather than a
+recipient snapshot. The migration requires the availability and checklist migrations.
+If the shared-store migration is already installed but the scheduling functions are
+missing or absent from the PostgREST schema cache, apply
+`20261209140000_cp_task_scheduling_repair.sql` after the shared-store migration.
+It reinstalls the scheduling functions and refreshes the API schema cache without
+replacing shared-store submission eligibility or changing existing task timestamps.
+Do not reapply the availability migration after the shared-store migration: it replaces
+the submission eligibility function with an older version.
+`20261209150000_cp_task_custom_windows.sql` adds checked one-time task windows with
+independent start and due business dates and business-boundary or specific times.
+Specific starts stay on the selected calendar date even before the store opens. For a
+scheduled start, a specific due time at or before the start on the same date falls on
+the next calendar date; different due dates are used as selected. Business-day-end
+deadlines retain the store's overnight convention. Immediate starts require a future
+deadline and do not roll a past specific deadline forward. Preview and creation use the
+same store-time-zone calculation. Until this migration is installed, legacy-compatible
+windows continue using the earlier checked functions; other windows report the
+missing migration. This migration does not implement recurrence or a scheduler.
+Apply `20261209160000_cp_task_role_exclusions.sql` after the custom-window migration.
+Store-wide tasks can exclude roles, and eligibility follows each member's current store
+role. Excluded members cannot view task details or evidence, submit, manage, or review
+the task. Individual store-wide assignments retain their records but are omitted from
+active progress counts while the assignee has an excluded role.
+
+Apply `20261209170000_cp_recurring_assigned_tasks.sql` next. It reuses
+`cp_task_schedule`, creates independent instances and checklist snapshots, and
+enforces occurrence uniqueness. Daily, selected-weekday weekly, monthly (using the
+last day of shorter months), and custom hour/day/week/month intervals are supported.
+Both business dates move by the same number of calendar days. Hourly schedules use
+a daily window and an individual time allowance; occurrences that would exceed the
+window are not generated. Time calculations use the store's timezone and existing DST
+policy. Editing a schedule cancels only unstarted future assignments and uses a new
+generation revision; current and historical occurrences remain intact. Paused dates
+are skipped on resume. Overdue unfinished occurrences become expired, and managers
+with `tasks.override_deadline` can reopen them with a future store-local deadline.
+
+Finally, enable Supabase Cron (`pg_cron`) and run the complete
+`20261209180000_cp_recurring_task_cron.sql` as the owner of the recurring functions,
+normally `postgres`. It installs a named, every-minute job without replacing a
+conflicting job. The scheduler generates up to two store-local days ahead and catches
+up missed runs in batches of 100 per schedule per invocation. New recurring tasks
+are disabled until the job has completed successfully within the last five minutes;
+wait for the first successful run after installation. Keep Cron run logging enabled.
+Check the Supabase Cron dashboard or `cron.job_run_details` for failures. A schedule
+that encounters an authorization or generation error retains its cursor, records the
+error, and retries; the management view flags it for attention. The creator must
+retain the permissions and assignment scope required by the schedule. These migrations
+must be applied and the job verified on the target database; running the application
+alone does not install them.
+
+After the preceding task migrations, apply these complete files in order to an
+isolated test database:
+
+1. `20261210100000_cp_cleaning_pool_foundation.sql`
+2. `20261210110000_cp_task_expiration.sql`
+3. `20261210120000_cp_task_expiration_cron.sql`
+4. `20261210130000_cp_cleaning_pool_generation.sql`
+5. `20261210140000_cp_cleaning_pool_cron.sql`
+6. `20261210150000_cp_checklist_inspection.sql`
+
+Run the Cron files as the owner of the task functions after enabling `pg_cron`.
+They install separate every-minute expiration and cleaning jobs and reject conflicting
+jobs. Keep Cron run logging enabled and verify both jobs in the Supabase Cron dashboard
+or `cron.job_run_details`. The cleaning scheduler must have a successful recent run
+before automatic assignments can be enabled in store settings. Schedulers run without
+an application session; the existing recurring-task job remains separate.
+
+Cleaning definitions use store-scoped category 0 `cp_task` records and checklist
+definitions. Generated optional collective assignments reuse category 4 instances,
+checklist snapshots, submissions, approvals and reward grants. Missed occurrences
+increase selection priority; successful completions impose the snapshotted cooldown.
+Pending approval blocks reuse until review. Editing or disabling a definition does not
+rewrite historical requirements.
+
+The inspection migration extends the existing checklist definition and occurrence
+snapshots with checkbox, yes/no, and written responses. Existing steps remain
+checkboxes; their existing photo settings are preserved. Responses, explanations,
+and evidence remain scoped to each assignment and are copied into submission
+history. A response may be saved before its conditional evidence is complete, but
+the checked submission operation rejects incomplete evidence. Expected answers
+identify issues without blocking task completion or changing rewards. Inspection
+scores exclude informational questions and unanswered expected-answer questions.
+Apply the migration before deploying the matching application code.
+
+Unsubmitted tasks expire at their resolved deadline and are removed from actionable
+counts. Timely submissions remain reviewable after the deadline; a late return for
+correction is missed until explicitly reopened. `cp_task_deadline_event` records
+missed, deadline and recovery events. Managers can reopen or reissue eligible missed
+tasks and record reasoned exemptions and cancellations.
+
+These migrations and interfaces still require end-to-end verification against an
+authorized test deployment before production use. Do not apply an unfinished
+migration to production.
+
+The employee directory hides inactive employees by default; its account status and
+store membership filters can display them for authorized reactivation.
+Run each complete migration in order against an isolated copy first. The application
+can display the library before the group migration is installed; group management
+and individual group assignments require it.
 Review and apply migrations to an isolated environment first.
 PINs continue to use the existing plaintext
 login architecture and must not be sent back to clients.

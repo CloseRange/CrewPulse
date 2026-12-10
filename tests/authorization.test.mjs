@@ -21,6 +21,7 @@ let session;
 let selectedStore;
 let rpcCalls;
 let rpcError;
+let poolResult;
 let revalidations;
 
 function reset() {
@@ -28,6 +29,7 @@ function reset() {
   selectedStore = undefined;
   rpcCalls = [];
   rpcError = null;
+  poolResult = undefined;
   revalidations = [];
   data = {
     cp_user: [
@@ -37,7 +39,7 @@ function reset() {
       { id: 4, username: "peer", first_name: "P", last_name: "Four", profile_picture: 0, status: 1, is_global_admin: false },
       { id: 5, username: "agm", first_name: "A", last_name: "Five", profile_picture: 0, status: 1, is_global_admin: false },
     ],
-    cp_store: [{ id: 11, name: "North", number: "1" }, { id: 12, name: "South", number: "2" }],
+    cp_store: [{ id: 11, name: "North", number: "1", timezone: "America/Chicago", business_day_start: "08:00:00" }, { id: 12, name: "South", number: "2", timezone: "America/New_York", business_day_start: "08:00:00" }],
     cp_store_user: [
       { user_id: 1, store_id: 11, role_id: 21, leader_id: null, is_primary: true, is_active: true },
       { user_id: 1, store_id: 12, role_id: 24, leader_id: null, is_primary: false, is_active: true },
@@ -74,11 +76,24 @@ class Query {
   select() { return this; }
   eq(key, value) { this.filters.push((row) => row[key] === value); return this; }
   in(key, values) { this.filters.push((row) => values.includes(row[key])); return this; }
+  or(expression) {
+    const filters = expression.split(",").map((part) => {
+      const [key, , value] = part.split(".");
+      return (row) => row[key] === Number(value);
+    });
+    this.filters.push((row) => filters.some((filter) => filter(row)));
+    return this;
+  }
   order() { return this; }
   range(start, end) { this.start = start; this.end = end + 1; return this; }
   rows() { return data[this.table].filter((row) => this.filters.every((filter) => filter(row))).slice(this.start, this.end); }
   maybeSingle() { return Promise.resolve({ data: this.rows()[0] ?? null, error: null }); }
-  then(resolve, reject) { return Promise.resolve({ data: this.rows(), error: null }).then(resolve, reject); }
+  single() { return this.maybeSingle(); }
+  then(resolve, reject) {
+    const result = data[this.table] ? { data: this.rows(), error: null }
+      : { data: null, error: { code: "42P01", message: "relation does not exist" } };
+    return Promise.resolve(result).then(resolve, reject);
+  }
 }
 
 const originalLoad = Module._load;
@@ -94,7 +109,9 @@ Module._load = function (request, parent, isMain) {
   if (request === "@/lib/cp-db") return {
     createCrewPulseClient: () => ({
       from: (table) => new Query(table),
-      rpc: async (name, args) => { rpcCalls.push({ name, args }); return { error: rpcError }; },
+      rpc: async (name, args) => { rpcCalls.push({ name, args }); return {
+        data: name === "cp_assigned_task_scheduler_checked" ? false : name === "cp_cleaning_pool_view_checked" ? poolResult : undefined,
+        error: typeof rpcError === "function" ? rpcError(name) : rpcError }; },
     }),
     readPages: async (schema, query) => {
       const rows = [];
@@ -120,6 +137,75 @@ const { manageEmployee } = require("../src/app/actions/employees.ts");
 const { manageTeam } = require("../src/app/actions/teams.ts");
 const { getTeamDirectory } = require("../src/lib/teams.ts");
 const { teamStatistics } = require("../src/lib/team-statistics.ts");
+const { getTrainingWorkspace, getTrainingNotifications } = require("../src/lib/training.ts");
+const { getProfileTraining } = require("../src/lib/profile-training.ts");
+const { crewTrainingStatus } = require("../src/lib/training-notifications.ts");
+const { trainingAction } = require("../src/app/actions/training.ts");
+const { getAssignedTaskWorkspace } = require("../src/lib/assigned-tasks.ts");
+const { getCleaningPool } = require("../src/lib/cleaning-pool.ts");
+const { assignedTaskAction } = require("../src/app/actions/assigned-tasks.ts");
+
+test("cleaning pool uses scoped reward snapshots and store business dates for cooldown", async () => {
+  reset();
+  const context = await auth.getWorkspaceContext();
+  context.current.permissions.push("tasks.create", "tasks.assign", "tasks.assign_store");
+  data.cp_team = [{ id: 4, store_id: 11, name: "Blue", icon: "Sparkles", color: "#6366F1", is_active: true },
+    { id: 5, store_id: 12, name: "Other", icon: null, color: null, is_active: true }];
+  data.cp_task_instance = [{ id: 10, store_id: 11, crew_credits: 4, config: { cleaningCooldown: 3 } },
+    { id: 11, store_id: 12, crew_credits: 99, config: { cleaningCooldown: 100 } }];
+  poolResult = { businessDate: "2026-12-10", schedulerReady: true, settings: null,
+    tasks: [{ id: 1, name: "Cleaning", instructions: "", area: "Kitchen", minutes: 15, requiresPhoto: false,
+      applause: 10, credits: 30, approval: true, cooldown: 9, active: true, eligible: false,
+      availability: "Cooldown", missedCount: 0, pending: false, steps: [] }],
+    assignments: [{ id: 20, instanceId: 10, taskId: 1, name: "Cleaning", teamId: 4, teamName: "Blue",
+      businessDate: "2026-12-08", dueAt: null, completedAt: "2026-12-09T12:00:00Z",
+      status: 5, completedSteps: 0, totalSteps: 0, applause: 10 }] };
+  const pool = await getCleaningPool(context);
+  assert.equal(pool.assignments[0].credits, 4);
+  assert.equal(pool.tasks[0].cooldownRemaining, 1);
+  assert.deepEqual(pool.teams.map((team) => team.name), ["Blue"]);
+  poolResult.assignments[0].instanceId = 11;
+  await assert.rejects(getCleaningPool(context), /missing task instance/);
+});
+
+test("custom task creation uses the authenticated store and falls back only to equivalent legacy windows", async () => {
+  reset();
+  data.cp_store[0].business_day_start = "08:00:00";
+  const task = { operation: "create", name: "Test", description: "", priority: 1,
+    businessDate: "2099-12-09", dueDate: "2099-12-09", startMode: "business", openTime: null,
+    endMode: "business", endTime: null, people: [3], teams: [], storeWide: false, sharedStore: false,
+    teamMode: 0, approvalRequired: false, requiresPhoto: false, applause: 0, credits: 0, steps: [],
+    actorId: 999, storeId: 999 };
+  assert.equal((await assignedTaskAction(task)).success, "Task updated.");
+  assert.equal(rpcCalls.at(-1).name, "cp_assigned_task_create_custom_window_checked");
+  assert.equal(rpcCalls.at(-1).args.p_actor, 1);
+  assert.equal(rpcCalls.at(-1).args.p_store, 11);
+  rpcCalls = [];
+  rpcError = (name) => name === "cp_assigned_task_create_custom_window_checked" ? { code: "PGRST202" } : null;
+  assert.equal((await assignedTaskAction(task)).success, "Task updated.");
+  assert.equal(rpcCalls.at(-1).name, "cp_assigned_task_create_business_checked");
+  assert.equal(rpcCalls.at(-1).args.p_open, "08:00:00");
+  rpcCalls = [];
+  assert.match((await assignedTaskAction({ ...task, startMode: "specific", openTime: "04:00" })).error, /migration/);
+  assert.equal(rpcCalls.length, 1);
+  rpcCalls = [];
+  assert.match((await assignedTaskAction({ ...task, endMode: "specific", endTime: "18:00" })).error, /migration/);
+  assert.equal(rpcCalls.length, 1);
+  rpcCalls = [];
+  rpcError = null;
+  const repeating = { ...task, people: [], sharedStore: true, excludedRoles: [24],
+    recurrence: { unit: "day", interval: 7, weekdays: [], until: null, allowance: null } };
+  assert.equal((await assignedTaskAction(repeating)).success, "Task updated.");
+  assert.equal(rpcCalls[0].name, "cp_assigned_task_create_recurring_checked");
+  assert.equal(rpcCalls[0].args.p_actor, 1);
+  assert.equal(rpcCalls[0].args.p_store, 11);
+  assert.deepEqual(rpcCalls[0].args.p_excluded_roles, [24]);
+  assert.equal(rpcCalls[0].args.p_interval, 7);
+  rpcCalls = [];
+  rpcError = { code: "PGRST202" };
+  assert.match((await assignedTaskAction(repeating)).error, /recurring task migration/i);
+  assert.equal(rpcCalls.length, 1);
+});
 
 test("team statistics use distinct active people and preserve hidden or missing balances", async () => {
   reset();
@@ -136,9 +222,148 @@ test("team statistics use distinct active people and preserve hidden or missing 
   assert.equal(directory.employees.find((person) => person.id === 4).applausePoints, null);
   assert.deepEqual(directory.employees.find((person) => person.id === 2).teamNames, ["One", "Two"]);
   assert.equal(directory.employees.find((person) => person.id === 3).leaderId, 2);
+  data.cp_user.find((user) => user.id === 3).status = 0;
+  const inactive = await getTeamDirectory(await auth.getWorkspaceContext());
+  assert.deepEqual(inactive.teams[0].members.map((person) => person.id), [2]);
+  assert.equal(inactive.employees.find((person) => person.id === 3).active, false);
+  data.cp_user.find((user) => user.id === 3).status = 1;
   data.cp_store_user.find((member) => member.user_id === 3 && member.store_id === 11).applause_points = null;
   const missing = await getTeamDirectory(await auth.getWorkspaceContext());
   assert.equal(teamStatistics(missing.teams[0].members).total, null);
+});
+
+test("assigned task reads respect store, reporting scope, team snapshots and submission privacy", async () => {
+  reset();
+  session = { userId: 2 };
+  data.cp_permission.push({ id: 55, key: "tasks.view_subordinates" });
+  data.cp_role_permission.push({ role_id: 23, permission_id: 55 });
+  data.cp_store_user.find((member) => member.user_id === 5 && member.store_id === 11).leader_id = 2;
+  data.cp_task_instance = [
+    { id: 1, store_id: 11, category: 4, name: "Team task", description: "", subcategory: "Kitchen", priority: 1, approval_mode: 3,
+      requires_photo: true, applause_points: 0, crew_credits: 0, due_at: null, created_by: 1, created_at: "2026-01-01", available_at: "2026-01-01", generation_key: null, is_optional: false, config: {}, business_date: null },
+    { id: 2, store_id: 12, category: 4, name: "Other store", description: "", subcategory: null, priority: 1, approval_mode: 0,
+      requires_photo: false, applause_points: 0, crew_credits: 0, due_at: null, created_by: 1, created_at: "2026-01-01", available_at: "2026-01-01", generation_key: null, is_optional: false, config: {}, business_date: null },
+  ];
+  data.cp_task_assignment = [
+    { id: 1, instance_id: 1, store_id: 11, assignee_type: 1, user_id: null, team_id: 9, status: 3,
+      assigned_by: 1, due_at: null, completed_by: null, submitted_at: null, completed_at: null },
+    { id: 2, instance_id: 2, store_id: 12, assignee_type: 0, user_id: 1, team_id: null, status: 1,
+      assigned_by: 1, due_at: null, completed_by: null, submitted_at: null, completed_at: null },
+    { id: 3, instance_id: 1, store_id: 11, assignee_type: 0, user_id: 5, team_id: null, status: 1,
+      assigned_by: 1, due_at: null, completed_by: null, submitted_at: null, completed_at: null },
+  ];
+  data.cp_task_team_recipient = [{ store_id: 11, assignment_id: 1, user_id: 3, exempted_at: null }, { store_id: 11, assignment_id: 1, user_id: 5, exempted_at: null }];
+  data.cp_team = [{ id: 9, store_id: 11, name: "Mixed team", is_active: true, icon: "Sparkles", color: "#6366F1" }];
+  data.cp_team_user = [{ store_id: 11, team_id: 9, user_id: 3 }, { store_id: 11, team_id: 9, user_id: 5 }];
+  data.cp_task_submission = [
+    { id: 1, assignment_id: 1, submitted_by: 5, notes: "Private", photos: ["private"], status: 2,
+      reviewed_by: 1, review_notes: "Private feedback", created_at: "2026-01-01" },
+    { id: 2, assignment_id: 1, submitted_by: 3, notes: "Ready", photos: ["evidence"], status: 0,
+      reviewed_by: null, review_notes: null, created_at: "2026-01-02" },
+  ];
+  data.cp_task_checklist_requirement = [{ id: 8, store_id: 11, instance_id: 1, position: 1,
+    name: "Dishes done?", instructions: "", requires_photo: false, response_type: "yes_no",
+    expected_answer: true, photo_condition: "no", explanation_condition: "no" }];
+  data.cp_task_checklist_progress = [{ store_id: 11, assignment_id: 1, requirement_id: 8,
+    completed_by: 3, completed_at: "2026-01-02", photo: null, response_value: false, explanation: null, is_complete: false }];
+  data.cp_task_submission_checklist = [{ submission_id: 2, requirement_id: 8, completed_by: 3,
+    completed_at: "2026-01-02", photo: null, response_value: false, explanation: "Not finished" }];
+  const lead = await getAssignedTaskWorkspace(await auth.getWorkspaceContext());
+  assert.equal(lead.assignments.length, 1);
+  assert.deepEqual(lead.assignments[0].participantIds, [3]);
+  assert.deepEqual(lead.assignments[0].history.map((item) => item.id), [2]);
+  assert.equal(lead.assignments[0].history[0].canReview, true);
+  assert.equal(lead.assignments[0].inScope, false);
+  assert.equal(lead.assignments[0].area, "Kitchen");
+  assert.equal(lead.assignments[0].teamIcon, "Sparkles");
+  assert.equal(lead.assignments[0].teamColor, "#6366F1");
+  assert.equal(lead.assignments[0].checklist[0].response, false);
+  assert.equal(lead.assignments[0].checklist[0].completedAt, null);
+  assert.equal(lead.assignments[0].checklist[0].answeredAt, "2026-01-02");
+  assert.equal(lead.assignments[0].history[0].checklist[0].explanation, "Not finished");
+  assert.deepEqual(lead.directReports.map((person) => person.id), [3]);
+  assert.deepEqual(lead.teams, []);
+  data.cp_permission.push({ id: 56, key: "tasks.verify_all" });
+  data.cp_role_permission.push({ role_id: 21, permission_id: 56 });
+  data.cp_task_assignment.find((assignment) => assignment.id === 3).status = 5;
+  data.cp_task_submission.push({ id: 3, assignment_id: 3, submitted_by: 5, notes: "Reviewed",
+    photos: [], status: 1, reviewed_by: 1, review_notes: "", created_at: "2026-01-03" });
+  session = { userId: 1 };
+  const reviewer = await getAssignedTaskWorkspace(await auth.getWorkspaceContext());
+  const reviewed = reviewer.assignments.find((assignment) => assignment.id === 3).history[0];
+  assert.equal(reviewed.canReviewHistory, true);
+  assert.equal(reviewed.canReview, false);
+  session = { userId: 3 };
+  const crew = await getAssignedTaskWorkspace(await auth.getWorkspaceContext());
+  assert.equal(crew.assignments[0].isMine, true);
+  assert.deepEqual(crew.assignments[0].participantIds, [3]);
+  assert.deepEqual(crew.assignments[0].history.map((item) => item.id), [2]);
+  data.cp_task_team_recipient.find((recipient) => recipient.user_id === 3).exempted_at = "2026-01-03";
+  const exempt = await getAssignedTaskWorkspace(await auth.getWorkspaceContext());
+  assert.equal(exempt.assignments[0].myStatus, 6);
+  assert.equal(exempt.assignments[0].isMine, true);
+  assert.equal(exempt.assignments[0].status, 3);
+  data.cp_team_user = data.cp_team_user.filter((member) => member.user_id !== 3);
+  assert.equal((await getAssignedTaskWorkspace(await auth.getWorkspaceContext())).assignments.length, 0);
+  session = { userId: 2 };
+  data.cp_user.find((user) => user.id === 3).status = 0;
+  data.cp_task_team_recipient.find((recipient) => recipient.user_id === 3).exempted_at = null;
+  const formerReport = await getAssignedTaskWorkspace(await auth.getWorkspaceContext());
+  assert.equal(formerReport.assignments.length, 1);
+  assert.deepEqual(formerReport.directReports, []);
+});
+
+test("assigned task actions derive actor and store from the authenticated workspace", async () => {
+  reset();
+  selectedStore = "12";
+  assert.equal((await assignedTaskAction({ operation: "start", assignmentId: 7, actorId: 999, storeId: 999 })).success, "Task updated.");
+  assert.deepEqual(rpcCalls[0], { name: "cp_assigned_task_start_checked", args: { p_actor: 1, p_store: 12, p_assignment: 7 } });
+  assert.deepEqual(revalidations, [["/", "layout"]]);
+  assert.match((await assignedTaskAction({ operation: "start", assignmentId: -1 })).error, /valid/);
+  session = null;
+  assert.match((await assignedTaskAction({ operation: "start", assignmentId: 7 })).error, /Sign in/);
+});
+
+test("shared store assignments are visible to active members of only the selected store", async () => {
+  reset();
+  data.cp_task_instance = [
+    { id: 1, store_id: 11, category: 4, name: "Shared", description: "", subcategory: null, priority: 1, approval_mode: 3,
+      requires_photo: false, applause_points: 0, crew_credits: 0, due_at: null, created_by: 1, created_at: "2026-01-01", available_at: "2026-01-01", generation_key: null, is_optional: false, config: {}, business_date: null },
+    { id: 2, store_id: 12, category: 4, name: "Other", description: "", subcategory: null, priority: 1, approval_mode: 3,
+      requires_photo: false, applause_points: 0, crew_credits: 0, due_at: null, created_by: 1, created_at: "2026-01-01", available_at: "2026-01-01", generation_key: null, is_optional: false, config: {}, business_date: null },
+  ];
+  data.cp_task_assignment = [1, 2].map((id) => ({ id, instance_id: id, store_id: id === 1 ? 11 : 12, assignee_type: 2,
+    user_id: null, team_id: null, status: 1, assigned_by: 1, due_at: null, completed_by: null, submitted_at: null, completed_at: null }));
+  data.cp_task_team_recipient = []; data.cp_team = []; data.cp_team_user = []; data.cp_task_submission = [];
+  for (const userId of [2, 3]) {
+    session = { userId };
+    const workspace = await getAssignedTaskWorkspace(await auth.getWorkspaceContext());
+    assert.deepEqual(workspace.assignments.map((task) => [task.id, task.isMine, task.isSharedStore]), [[1, true, true]]);
+    assert.deepEqual(workspace.assignments[0].participantIds, []);
+  }
+  data.cp_task_role_exclusion = [{ store_id: 11, instance_id: 1, role_id: 24 }];
+  session = { userId: 3 };
+  assert.equal((await getAssignedTaskWorkspace(await auth.getWorkspaceContext())).assignments.length, 0);
+  session = { userId: 2 };
+  assert.equal((await getAssignedTaskWorkspace(await auth.getWorkspaceContext())).assignments.length, 1);
+  data.cp_store_user.find((member) => member.store_id === 11 && member.user_id === 2).role_id = 24;
+  assert.equal((await getAssignedTaskWorkspace(await auth.getWorkspaceContext())).assignments.length, 0);
+  data.cp_store_user.find((member) => member.store_id === 11 && member.user_id === 2).role_id = 23;
+  data.cp_task_instance.push({ ...data.cp_task_instance[0], id: 3, name: "Individual store task" });
+  data.cp_task_role_exclusion.push({ store_id: 11, instance_id: 3, role_id: 24 });
+  data.cp_task_assignment.push(...[2, 3].map((userId) => ({ id: userId + 2, instance_id: 3, store_id: 11,
+    assignee_type: 0, user_id: userId, team_id: null, status: 1, assigned_by: 1, due_at: null,
+    completed_by: null, submitted_at: null, completed_at: null })));
+  data.cp_permission.push({ id: 60, key: "tasks.view_all" });
+  data.cp_role_permission.push({ role_id: 21, permission_id: 60 });
+  session = { userId: 1 };
+  assert.deepEqual((await getAssignedTaskWorkspace(await auth.getWorkspaceContext())).assignments
+    .filter((task) => task.instanceId === 3).map((task) => task.userId), [2]);
+  data.cp_store_user.find((member) => member.store_id === 11 && member.user_id === 3).role_id = 23;
+  assert.deepEqual((await getAssignedTaskWorkspace(await auth.getWorkspaceContext())).assignments
+    .filter((task) => task.instanceId === 3).map((task) => task.userId), [2, 3]);
+  session = { userId: 1 }; selectedStore = "12";
+  assert.deepEqual((await getAssignedTaskWorkspace(await auth.getWorkspaceContext())).assignments.map((task) => task.id), [2]);
 });
 
 test("team action derives actor and selected store, validates input and revalidates teams", async () => {
@@ -272,6 +497,197 @@ test("own store memberships remain visible without employee directory permission
   assert.equal(memberships[1].applausePoints, 3);
 });
 
+test("training reads expose only the actor's assignments or their managed scope", async () => {
+  reset();
+  data.cp_training = [{ id: 1, store_id: 11, name: "Safety", instructions: "Read this", created_by: 1 },
+    { id: 2, store_id: 11, name: "Private", instructions: "Not for crew", created_by: 5 }];
+  data.cp_training_attachment = [{ id: 1, store_id: 11, training_id: 1, label: "Guide", url: "https://example.com" },
+    { id: 2, store_id: 11, training_id: 2, label: "Private", url: "https://example.com/private" }];
+  data.cp_training_rollout = [{ id: 1, store_id: 11, training_id: 1, initiated_by: 1, deadline_days: 7, created_at: "2026-01-01" },
+    { id: 2, store_id: 11, training_id: 2, initiated_by: 4, deadline_days: 7, created_at: "2026-01-01" }];
+  const assignment = (id, rollout, user, trainer) => ({ id, store_id: 11, rollout_id: rollout, user_id: user,
+    trainer_id: trainer, parent_assignment_id: null, status: "available", unlocked_at: "2026-01-01",
+    deadline_at: "2026-01-08", conducted_at: null, confirmed_at: null });
+  data.cp_training_assignment = [assignment(1, 1, 1, 1), assignment(2, 1, 2, 1),
+    assignment(3, 1, 3, 2), assignment(4, 2, 4, 4)];
+  session = { userId: 3 };
+  let view = await getTrainingWorkspace(await auth.getWorkspaceContext());
+  assert.deepEqual(view.assignments.map((item) => item.id), [3]);
+  assert.deepEqual(view.definitions.map((item) => item.name), ["Safety"]);
+  assert.equal(view.manager, false);
+  assert.deepEqual(view.candidates, []);
+  session = { userId: 1 };
+  data.cp_permission.push({ id: 50, key: "training.manage" });
+  data.cp_role_permission.push({ role_id: 21, permission_id: 50 });
+  view = await getTrainingWorkspace(await auth.getWorkspaceContext());
+  assert.deepEqual(view.assignments.map((item) => item.id), [1, 2, 3]);
+  assert.deepEqual(view.candidates.map((item) => item.id), [3, 2]);
+  assert.equal(view.rollouts.some((item) => item.id === 2), false);
+  assert.deepEqual(view.directReports.map((item) => item.id), [2]);
+  assert.equal(view.timezone, "America/Chicago");
+  session = { userId: 2 };
+  data.cp_training_assignment = data.cp_training_assignment.filter((item) => item.user_id !== 3);
+  view = await getTrainingWorkspace(await auth.getWorkspaceContext());
+  assert.deepEqual(view.directReports.map((item) => item.id), [3]);
+  data.cp_user.find((user) => user.id === 3).status = 0;
+  view = await getTrainingWorkspace(await auth.getWorkspaceContext());
+  assert.deepEqual(view.directReports, []);
+  session = { userId: 1 };
+  data.cp_training_assignment.push(assignment(5, 1, 3, 1));
+  view = await getTrainingWorkspace(await auth.getWorkspaceContext());
+  assert.equal(view.assignments.find((item) => item.id === 5).userActive, false);
+  assert.equal(view.candidates.some((person) => person.id === 3), false);
+});
+
+test("training notification counts use only actionable assignments in the selected store", async () => {
+  reset();
+  const row = (id, store_id, user_id, trainer_id, parent_assignment_id, status, deadline_at) =>
+    ({ id, store_id, user_id, trainer_id, parent_assignment_id, status, deadline_at });
+  data.cp_training_assignment = [
+    row(1, 11, 1, 1, null, "available", "2020-01-01"),
+    row(2, 11, 1, 2, 10, "awaiting_confirmation", "2099-01-01"),
+    row(3, 11, 2, 1, 1, "disputed", "2099-01-01"),
+    row(4, 11, 3, 1, 1, "awaiting_confirmation", "2020-01-01"),
+    row(5, 11, 4, 1, 1, "locked", null),
+    row(6, 12, 3, 1, 1, "available", "2020-01-01"),
+  ];
+  data.cp_store_user.push({ user_id: 3, store_id: 12, role_id: 24, leader_id: null, is_primary: false, is_active: true, applause_points: 0 });
+  const result = await getTrainingNotifications(await auth.getWorkspaceContext());
+  assert.equal(result.learning, 2);
+  assert.equal(result.crew, 1);
+  assert.equal(result.total, 3);
+  assert.equal(result.overdue, true);
+  assert.equal(result.crewOverdue, false);
+  data.cp_user.find((user) => user.id === 2).status = 0;
+  const inactiveAccount = await getTrainingNotifications(await auth.getWorkspaceContext());
+  assert.equal(inactiveAccount.crew, 0);
+  data.cp_user.find((user) => user.id === 2).status = 1;
+  data.cp_store_user.find((member) => member.user_id === 2 && member.store_id === 11).is_active = false;
+  const inactiveMembership = await getTrainingNotifications(await auth.getWorkspaceContext());
+  assert.equal(inactiveMembership.crew, 0);
+  selectedStore = "12";
+  const switched = await getTrainingNotifications(await auth.getWorkspaceContext());
+  assert.equal(switched.total, 1);
+  assert.equal(switched.storeId, 12);
+});
+
+test("crew status prioritizes trainer actions and distinguishes waiting, locked, and complete", () => {
+  const now = Date.parse("2026-01-02T00:00:00Z");
+  const item = (status, deadlineAt = null) => ({ id: 1, userId: 2, trainerId: 1, parentId: 1, status, deadlineAt });
+  assert.deepEqual(crewTrainingStatus([], now), { kind: "complete" });
+  assert.deepEqual(crewTrainingStatus([item("completed"), item("cancelled")], now), { kind: "complete" });
+  assert.deepEqual(crewTrainingStatus([item("locked")], now), { kind: "locked" });
+  assert.deepEqual(crewTrainingStatus([item("locked"), item("awaiting_confirmation", "2020-01-01")], now), { kind: "awaiting" });
+  assert.deepEqual(crewTrainingStatus([item("awaiting_confirmation"), item("disputed", "2020-01-01")], now),
+    { kind: "action", count: 1, overdue: true });
+  assert.deepEqual(crewTrainingStatus([item("available", "2099-01-01"), item("disputed")], now),
+    { kind: "action", count: 2, overdue: false });
+});
+
+test("training actions derive actor and store from the authenticated workspace", async () => {
+  reset();
+  selectedStore = "12";
+  const result = await trainingAction({ operation: "conduct", ids: [42], actor: 999, store: 999 });
+  assert.equal(result.success, "Training change saved.");
+  assert.equal(rpcCalls[0].name, "cp_training_change_checked");
+  assert.equal(rpcCalls[0].args.p_actor, 1);
+  assert.equal(rpcCalls[0].args.p_store, 12);
+  assert.deepEqual(rpcCalls[0].args.p_ids, [42]);
+  assert.deepEqual(revalidations, [["/training", "page"]]);
+  assert.ok((await trainingAction({ operation: "conduct", ids: [42, 42] })).error);
+  assert.equal(rpcCalls.length, 1);
+});
+
+test("profile training scopes group progress and exact-version trainer choices", async () => {
+  reset();
+  data.cp_permission.push({ id: 50, key: "training.manage" });
+  data.cp_role_permission.push({ role_id: 21, permission_id: 50 });
+  data.cp_training = [{ id: 1, store_id: 11, name: "Current", instructions: "New", created_by: 1, version: 2, is_active: true }];
+  data.cp_training_attachment = [];
+  data.cp_training_version = [
+    { id: 101, store_id: 11, training_id: 1, version: 1, name: "Original", instructions: "Old", materials: [] },
+    { id: 102, store_id: 11, training_id: 1, version: 2, name: "Current", instructions: "New", materials: [] },
+  ];
+  data.cp_training_rollout = [
+    { id: 10, store_id: 11, training_id: 1, training_version_id: 101, kind: "cascade", initiated_by: 1, deadline_days: 7, created_at: "2026-01-01" },
+    { id: 11, store_id: 11, training_id: 1, training_version_id: 102, kind: "individual", initiated_by: 1, deadline_days: 7, created_at: "2026-01-02" },
+  ];
+  const assignment = (id, rollout_id, user_id, trainer_id, parent_assignment_id, status) => ({
+    id, rollout_id, user_id, trainer_id, parent_assignment_id, status, store_id: 11, unlocked_at: "2026-01-01",
+    deadline_at: "2026-01-08", conducted_at: null, confirmed_at: null,
+  });
+  data.cp_training_assignment = [assignment(201, 10, 1, 1, null, "completed"),
+    assignment(202, 10, 2, 1, 201, "completed"), assignment(203, 11, 2, 1, 201, "available")];
+  data.cp_training_group = [{ id: 5, store_id: 11, name: "Basics", description: "", icon: "users", color: "#6366F1", is_active: true }];
+  data.cp_training_group_item = [{ store_id: 11, group_id: 5, training_id: 1, position: 0 }];
+  data.cp_training_group_assignment = [{ id: 6, store_id: 11, group_id: 5, user_id: 2, name: "Original group", icon: "users", color: "#6366F1" }];
+  data.cp_training_group_assignment_item = [{ group_assignment_id: 6, training_assignment_id: 202, position: 0 }];
+  const workspace = await auth.getWorkspaceContext();
+  const directory = await getEmployeeDirectory(workspace);
+  const employee = directory.employees.find((person) => person.id === 2);
+  let profile = await getProfileTraining(workspace, employee, directory);
+  assert.deepEqual(profile.groups.map((group) => [group.name, group.completed, group.total]), [["Original group", 1, 1]]);
+  assert.deepEqual(profile.assignments.map((item) => item.name), ["Original", "Current"]);
+  assert.deepEqual(profile.choices[0].trainers, []);
+  data.cp_training_assignment.push(assignment(204, 11, 1, 1, null, "completed"));
+  profile = await getProfileTraining(workspace, employee, directory);
+  assert.deepEqual(profile.choices[0].trainers.map((person) => person.id), [1]);
+  const leader = directory.employees.find((person) => person.id === 1);
+  leader.status = null;
+  profile = await getProfileTraining(workspace, employee, directory);
+  assert.deepEqual(profile.choices[0].trainers, []);
+  leader.status = 1;
+  data.cp_training_group_assignment.push({ id: 7, store_id: 11, group_id: 5, user_id: 4, name: "Other group", icon: "users", color: "#6366F1" });
+  data.cp_training_group_assignment_item.push({ group_assignment_id: 6, training_assignment_id: 201, position: 1 });
+  const training = await getTrainingWorkspace(workspace);
+  assert.equal(training.assignments.find((item) => item.id === 202).trainingName, "Original");
+  assert.deepEqual(training.assignedGroups.map((group) => [group.name, group.assignmentIds]), [["Original group", [202]]]);
+  assert.deepEqual(training.rollouts.map((item) => item.id), [10]);
+  session = { userId: 2 };
+  const learner = await getTrainingWorkspace(await auth.getWorkspaceContext());
+  assert.deepEqual(learner.assignedGroups.map((group) => [group.name, group.assignmentIds]), [["Original group", [202]]]);
+  session = { userId: 3 };
+  const otherWorkspace = await auth.getWorkspaceContext();
+  const otherDirectory = await getEmployeeDirectory(otherWorkspace);
+  assert.equal(await getProfileTraining(otherWorkspace, otherDirectory.employees.find((person) => person.id === 2), otherDirectory), null);
+});
+
+test("library completion counts distinct active employees for the current version and authorized scope", async () => {
+  reset();
+  data.cp_permission.push({ id: 50, key: "training.manage" }, { id: 51, key: "employees.view_all" });
+  data.cp_role_permission.push({ role_id: 21, permission_id: 50 }, { role_id: 21, permission_id: 51 });
+  data.cp_user.find((user) => user.id === 5).status = 0;
+  data.cp_training = [{ id: 1, store_id: 11, name: "Safety", instructions: "", created_by: 1, version: 2, is_active: true }];
+  data.cp_training_attachment = [];
+  data.cp_training_version = [
+    { id: 101, store_id: 11, training_id: 1, version: 1, name: "Old safety", instructions: "", materials: [] },
+    { id: 102, store_id: 11, training_id: 1, version: 2, name: "Safety", instructions: "", materials: [] },
+  ];
+  data.cp_training_group = [];
+  data.cp_training_group_item = [];
+  data.cp_training_group_assignment = [];
+  data.cp_training_rollout = [
+    { id: 10, store_id: 11, training_id: 1, training_version_id: 101, kind: "cascade", initiated_by: 1, deadline_days: 7, created_at: "2026-01-01" },
+    { id: 11, store_id: 11, training_id: 1, training_version_id: 102, kind: "cascade", initiated_by: 1, deadline_days: 7, created_at: "2026-01-02" },
+    { id: 12, store_id: 11, training_id: 1, training_version_id: 102, kind: "individual", initiated_by: 1, deadline_days: 7, created_at: "2026-01-03" },
+  ];
+  const assignment = (id, rolloutId, userId) => ({
+    id, store_id: 11, rollout_id: rolloutId, user_id: userId, trainer_id: 1, parent_assignment_id: null,
+    status: "completed", unlocked_at: "2026-01-01", deadline_at: "2026-01-08", conducted_at: null, confirmed_at: null,
+  });
+  data.cp_training_assignment = [assignment(1, 11, 1), assignment(2, 11, 2), assignment(3, 12, 2),
+    assignment(4, 10, 3), assignment(5, 11, 4), assignment(6, 11, 5)];
+  let view = await getTrainingWorkspace(await auth.getWorkspaceContext());
+  assert.deepEqual(view.definitions[0].completion, { completed: 3, total: 4, scope: "store" });
+  data.cp_store_user.find((member) => member.user_id === 4 && member.store_id === 11).is_active = false;
+  view = await getTrainingWorkspace(await auth.getWorkspaceContext());
+  assert.deepEqual(view.definitions[0].completion, { completed: 2, total: 3, scope: "store" });
+  data.cp_store_user.find((member) => member.user_id === 4 && member.store_id === 11).is_active = true;
+  data.cp_role_permission = data.cp_role_permission.filter((grant) => grant.permission_id !== 51);
+  view = await getTrainingWorkspace(await auth.getWorkspaceContext());
+  assert.deepEqual(view.definitions[0].completion, { completed: 2, total: 3, scope: "scope" });
+});
+
 test("employee server action derives actor and selected store from the session", async () => {
   reset();
   const result = await manageEmployee({ operation: "pin", targetId: 3, pin: "1111", actorId: 999, storeId: 999 });
@@ -290,9 +706,11 @@ test("employee server action derives actor and selected store from the session",
   assert.equal(rpcCalls[2].args.p_target_id, null);
   assert.deepEqual(rpcCalls[2].args.p_data, { role_id: 24, target_ids: [3, 5] });
   assert.deepEqual(revalidations, [["/employees", "layout"], ["/", "layout"], ["/", "layout"]]);
+  await manageEmployee({ operation: "deactivate_membership", targetId: 3 });
+  assert.deepEqual(revalidations.at(-1), ["/", "layout"]);
   data.cp_user[0].status = 0;
   assert.match((await manageEmployee({ operation: "pin", targetId: 3, pin: "1111" })).error, /active store/);
-  assert.equal(rpcCalls.length, 3);
+  assert.equal(rpcCalls.length, 4);
 });
 
 test("missing role RPC fails closed without falling back or revalidating", async () => {

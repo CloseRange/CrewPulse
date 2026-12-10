@@ -55,9 +55,9 @@ Table public.cp_store {
     address text
     store_owner bigint
 
-    // Proposed additional fields
     timezone text [not null, default: 'America/Chicago']
     business_day_start time [not null, default: '05:00:00']
+    buisness_day_end time [note: 'Live column spelling; nullable until configured']
     cleaning_tasks_per_team integer [not null, default: 3]
 }
 
@@ -110,6 +110,127 @@ Table public.cp_team_user {
 }
 
 // ========================================
+// TRAINING
+// ========================================
+
+Table public.cp_training {
+    id bigint [pk, increment]
+    store_id bigint [not null]
+    name text [not null]
+    instructions text [not null]
+    is_active boolean [not null, default: true]
+    version integer [not null, default: 1]
+    created_by bigint [not null]
+    created_at timestamptz [not null]
+}
+
+Table public.cp_training_version {
+    id bigint [pk, increment]
+    store_id bigint [not null]
+    training_id bigint [not null]
+    version integer [not null]
+    name text [not null]
+    instructions text [not null]
+    materials jsonb [not null, note: 'Immutable resource snapshots']
+    created_at timestamptz [not null]
+
+    indexes {
+        (training_id, version) [unique]
+        (store_id, id) [unique]
+    }
+}
+
+Table public.cp_training_attachment {
+    id bigint [pk, increment]
+    store_id bigint [not null]
+    training_id bigint [not null]
+    label text [not null]
+    url text [not null, note: 'HTTP(S) material link; no file upload']
+}
+
+Table public.cp_training_rollout {
+    id bigint [pk, increment]
+    store_id bigint [not null]
+    training_id bigint [not null]
+    training_version_id bigint [not null]
+    kind text [not null, default: 'cascade', note: 'cascade or individual']
+    initiated_by bigint [not null]
+    deadline_days integer [not null, note: 'Elapsed days after each assignment unlock']
+    created_at timestamptz [not null]
+}
+
+Table public.cp_training_assignment {
+    id bigint [pk, increment]
+    store_id bigint [not null]
+    rollout_id bigint [not null]
+    user_id bigint [not null]
+    trainer_id bigint [not null]
+    parent_assignment_id bigint
+    status text [not null, note: 'locked, available, awaiting_confirmation, completed, disputed, exempt, cancelled']
+    unlocked_at timestamptz
+    deadline_at timestamptz
+    conducted_at timestamptz
+    confirmed_at timestamptz
+    created_at timestamptz [not null]
+}
+
+Table public.cp_training_event {
+    id bigint [pk, increment]
+    assignment_id bigint [not null]
+    actor_id bigint [not null]
+    operation text [not null]
+    details jsonb [not null]
+    created_at timestamptz [not null]
+}
+
+Table public.cp_training_group {
+    id bigint [pk, increment]
+    store_id bigint [not null]
+    name text [not null]
+    description text [not null]
+    icon text [not null]
+    color text [not null]
+    is_active boolean [not null]
+    created_by bigint [not null]
+    created_at timestamptz [not null]
+}
+
+Table public.cp_training_group_item {
+    store_id bigint [not null]
+    group_id bigint [not null]
+    training_id bigint [not null]
+    position integer [not null]
+    indexes {
+        (group_id, training_id) [pk]
+        (group_id, position) [unique]
+    }
+}
+
+Table public.cp_training_group_assignment {
+    id bigint [pk, increment]
+    store_id bigint [not null]
+    group_id bigint [not null]
+    user_id bigint [not null]
+    assigned_by bigint [not null]
+    name text [not null, note: 'Snapshot at assignment']
+    description text [not null]
+    icon text [not null]
+    color text [not null]
+    created_at timestamptz [not null]
+}
+
+Table public.cp_training_group_assignment_item {
+    group_assignment_id bigint [not null]
+    position integer [not null]
+    training_version_id bigint [not null]
+    training_assignment_id bigint [not null, note: 'Reused or individual training requirement']
+    indexes {
+        (group_assignment_id, position) [pk]
+        (group_assignment_id, training_version_id) [unique]
+    }
+}
+
+// ========================================
 // TASK DEFINITIONS
 // ========================================
 
@@ -119,7 +240,7 @@ Table public.cp_task {
 
     name text [not null]
     description text
-    category smallint [not null, note: '0=Cleaning, 1=Training, 2=Store-wide, 3=Daily operations, 4=Assigned']
+    category smallint [not null, note: '0=Cleaning, 1=legacy Training, 2=Store-wide, 3=Daily operations, 4=Assigned']
     subcategory text
 
     priority smallint [not null, default: 2, note: '0=Low, 1=Normal, 2=High, 3=Urgent']
@@ -243,9 +364,9 @@ Table public.cp_task_assignment {
     user_id bigint
     team_id bigint
 
-    parent_assignment_id bigint [note: 'Parent assignment for cascading training']
+    parent_assignment_id bigint [note: 'Legacy task assignment field; training uses cp_training_assignment']
 
-    status smallint [not null, default: 1, note: '0=Locked, 1=Available, 2=In progress, 3=Awaiting approval, 4=Needs correction, 5=Completed, 6=Exempt, 7=Expired, 8=Cancelled']
+    status smallint [not null, default: 1, note: '0=Locked, 1=Available, 2=In progress, 3=Awaiting approval, 4=Needs correction, 5=Completed, 6=Exempt, 7=Missed/expired, 8=Cancelled']
 
     assigned_at timestamptz [not null, default: `now()`]
     assigned_by bigint
@@ -267,6 +388,7 @@ Table public.cp_task_assignment {
     rewards_granted_at timestamptz
 
     indexes {
+        (store_id, id) [unique]
         (instance_id, id) [unique]
         (user_id, status, due_at)
         (team_id, status)
@@ -274,7 +396,113 @@ Table public.cp_task_assignment {
         parent_assignment_id
     }
 
+    Table public.cp_task_deadline_event {
+        id bigint [pk, increment]
+        store_id bigint [not null]
+        assignment_id bigint [not null]
+        event text [not null, note: 'missed, deadline_changed, reissued, exempted, cancelled']
+        previous_due_at timestamptz
+        due_at timestamptz
+        actor_id bigint
+        reason text
+        new_assignment_id bigint
+        created_at timestamptz [not null, default: `now()`]
+    }
+
     Note: 'Central task completion record. Individual, team, and shared store assignments use the same table.'
+}
+
+Table public.cp_task_team_recipient {
+    store_id bigint [not null]
+    assignment_id bigint [not null]
+    user_id bigint [not null]
+    exempted_at timestamptz
+    exempted_by bigint
+
+    indexes {
+        (assignment_id, user_id) [pk]
+    }
+
+    Table public.cp_task_role_exclusion {
+        store_id bigint [not null]
+        instance_id bigint [not null]
+        role_id bigint [not null]
+        indexes { (store_id, instance_id, role_id) [pk] }
+        Note: 'Current store-role exclusions for one store-wide occurrence.'
+    }
+
+    Note: 'Original collective assignment recipients; current team and active membership are also required to act.'
+}
+
+Table public.cp_task_reward_grant {
+    assignment_id bigint [pk]
+    store_id bigint [not null]
+    user_id bigint [not null]
+    applause_points integer [not null]
+    crew_credits integer [not null]
+    granted_at timestamptz [not null, default: `now()`]
+
+    Note: 'One atomic reward grant per completed assigned task.'
+}
+
+Table public.cp_task_checklist_definition {
+    id bigint [pk, increment]
+    store_id bigint [not null]
+    task_id bigint [not null]
+    position integer [not null]
+    name text [not null]
+    instructions text [not null]
+    requires_photo boolean [not null]
+    indexes { (task_id, position) [unique] }
+}
+
+Table public.cp_task_checklist_requirement {
+    id bigint [pk, increment]
+    store_id bigint [not null]
+    instance_id bigint [not null]
+    position integer [not null]
+    name text [not null]
+    instructions text [not null]
+    requires_photo boolean [not null]
+    indexes {
+        (instance_id, position) [unique]
+        (store_id, id) [unique]
+    }
+    Note: 'Snapshot of checklist requirements for one occurrence.'
+}
+
+Table public.cp_task_checklist_progress {
+    store_id bigint [not null]
+    assignment_id bigint [not null]
+    requirement_id bigint [not null]
+    completed_by bigint [not null]
+    completed_at timestamptz [not null, default: `now()`]
+    photo text
+    indexes { (assignment_id, requirement_id) [pk] }
+}
+
+Table public.cp_task_checklist_event {
+    id bigint [pk, increment]
+    store_id bigint [not null]
+    assignment_id bigint [not null]
+    requirement_id bigint [not null]
+    action text [not null, note: 'completed, cleared, or returned']
+    actor_id bigint [not null]
+    completed_by bigint
+    completed_at timestamptz
+    photo text
+    submission_id bigint
+    created_at timestamptz [not null, default: `now()`]
+}
+
+Table public.cp_task_submission_checklist {
+    submission_id bigint [not null]
+    requirement_id bigint [not null]
+    completed_by bigint [not null]
+    completed_at timestamptz [not null]
+    photo text
+    indexes { (submission_id, requirement_id) [pk] }
+    Note: 'Completed step snapshot at submission time, preserved after correction.'
 }
 
 // ========================================
@@ -329,7 +557,15 @@ Table public.cp_task_schedule {
     created_by bigint
     created_at timestamptz [not null, default: `now()`]
 
-    Note: 'Automatically generates recurring task instances and randomized cleaning assignments.'
+    Note: 'Assigned recurring schedules store their frequency, window, cursor and audience in config; pg_cron generates occurrences.'
+}
+
+Table public.cp_task_schedule_paused_assignment {
+    schedule_id bigint [not null]
+    assignment_id bigint [not null]
+    previous_status smallint [not null]
+    indexes { (schedule_id, assignment_id) [pk] }
+    Note: 'Future assignments held during a schedule pause; elapsed paused occurrences remain cancelled.'
 }
 
 // ========================================
@@ -384,6 +620,10 @@ Ref: public.cp_task_instance.(store_id, task_id) > public.cp_task.(store_id, id)
 Ref: public.cp_task_instance.store_id > public.cp_store.id
 Ref: public.cp_task_instance.(store_id, list_id) > public.cp_task_list.(store_id, id)
 Ref: public.cp_task_instance.created_by > public.cp_user.id
+Ref: public.cp_task_role_exclusion.(store_id, instance_id) > public.cp_task_instance.(store_id, id)
+Ref: public.cp_task_role_exclusion.role_id > public.cp_role.id
+Ref: public.cp_task_schedule_paused_assignment.schedule_id > public.cp_task_schedule.id
+Ref: public.cp_task_schedule_paused_assignment.assignment_id > public.cp_task_assignment.id
 
 // ========================================
 // TASK ASSIGNMENT RELATIONSHIPS
@@ -400,6 +640,23 @@ Ref: public.cp_task_assignment.assigned_by > public.cp_user.id
 Ref: public.cp_task_assignment.claimed_by > public.cp_user.id
 Ref: public.cp_task_assignment.completed_by > public.cp_user.id
 Ref: public.cp_task_assignment.verified_by > public.cp_user.id
+Ref: public.cp_task_team_recipient.(store_id, assignment_id) > public.cp_task_assignment.(store_id, id)
+Ref: public.cp_task_team_recipient.(store_id, user_id) > public.cp_store_user.(store_id, user_id)
+Ref: public.cp_task_team_recipient.exempted_by > public.cp_user.id
+Ref: public.cp_task_reward_grant.(store_id, assignment_id) > public.cp_task_assignment.(store_id, id)
+Ref: public.cp_task_reward_grant.(store_id, user_id) > public.cp_store_user.(store_id, user_id)
+Ref: public.cp_task_checklist_definition.(store_id, task_id) > public.cp_task.(store_id, id)
+Ref: public.cp_task_checklist_requirement.(store_id, instance_id) > public.cp_task_instance.(store_id, id)
+Ref: public.cp_task_checklist_progress.(store_id, assignment_id) > public.cp_task_assignment.(store_id, id)
+Ref: public.cp_task_checklist_progress.(store_id, requirement_id) > public.cp_task_checklist_requirement.(store_id, id)
+Ref: public.cp_task_checklist_progress.(store_id, completed_by) > public.cp_store_user.(store_id, user_id)
+Ref: public.cp_task_checklist_event.(store_id, assignment_id) > public.cp_task_assignment.(store_id, id)
+Ref: public.cp_task_checklist_event.(store_id, requirement_id) > public.cp_task_checklist_requirement.(store_id, id)
+Ref: public.cp_task_checklist_event.actor_id > public.cp_user.id
+Ref: public.cp_task_checklist_event.submission_id > public.cp_task_submission.id
+Ref: public.cp_task_submission_checklist.submission_id > public.cp_task_submission.id
+Ref: public.cp_task_submission_checklist.requirement_id > public.cp_task_checklist_requirement.id
+Ref: public.cp_task_submission_checklist.completed_by > public.cp_user.id
 
 // ========================================
 // TASK SUBMISSION RELATIONSHIPS
@@ -446,5 +703,7 @@ TableGroup task_definitions {
 TableGroup task_execution {
     public.cp_task_instance
     public.cp_task_assignment
+    public.cp_task_team_recipient
+    public.cp_task_reward_grant
     public.cp_task_submission
 }

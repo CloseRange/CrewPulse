@@ -37,7 +37,7 @@ export async function getTeamDirectory(workspace: WorkspaceContext): Promise<Tea
     leaderName: employee.leaderName,
     applausePoints: employee.applausePoints,
     teamNames: [],
-    active: employee.membershipActive && (employee.status === 1 || (!employee.canViewManagement && employee.status === null)),
+    active: employee.isActive,
     canManage: employee.id === workspace.user.id || employee.canManage,
   }));
   const people = new Map(employees.map((employee) => [employee.id, employee]));
@@ -48,14 +48,12 @@ export async function getTeamDirectory(workspace: WorkspaceContext): Promise<Tea
   const membersByTeam = new Map<number, TeamPerson[]>();
   const teamById = new Map(rows.map((team) => [team.id, team]));
   for (const membership of memberships) {
-    const members = membersByTeam.get(membership.team_id) ?? [];
     const person = people.get(membership.user_id);
+    if (!person?.active) continue;
+    const members = membersByTeam.get(membership.team_id) ?? [];
     const team = teamById.get(membership.team_id);
-    if (person && team) person.teamNames.push(team.name);
-    members.push(person ?? {
-      id: membership.user_id, name: "Unavailable employee", roleName: "Not available", active: false, canManage: false,
-      roleId: null, roleRank: null, leaderId: null, leaderName: null, applausePoints: null, teamNames: [],
-    });
+    if (team) person.teamNames.push(team.name);
+    members.push(person);
     membersByTeam.set(membership.team_id, members);
   }
   const teams = rows.map((row) => {

@@ -1,0 +1,14 @@
+.reward-display { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 7px 14px; font-size: 13px; font-weight: 650; }
+.reward-display > span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.reward-display strong { font-size: 1.12em; }
+.reward-display abbr { text-decoration: none; }
+.reward-applause { color: #b77900; }
+.reward-credits { color: #6568ca; }
+.reward-applause svg { color: #fbbf24; }
+.reward-credits svg { color: #a5a8ff; }
+:root[data-theme="dark"] .reward-applause { color: #fbbf24; }
+:root[data-theme="dark"] .reward-credits { color: #a5a8ff; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .reward-applause { color: #fbbf24; }
+  :root:not([data-theme]) .reward-credits { color: #a5a8ff; }
+}

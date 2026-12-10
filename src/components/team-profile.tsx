@@ -16,6 +16,7 @@ import type { PermissionKey } from "@/lib/permission-keys";
 import { hasPermission } from "@/lib/permissions";
 import { pointsLabel, teamStatistics } from "@/lib/team-statistics";
 import type { Team, TeamPerson } from "@/lib/team-types";
+import type { getTeamCleaningStats } from "@/lib/cleaning-pool";
 import "./team-workspace.css";
 
 type Change =
@@ -24,8 +25,9 @@ type Change =
   | { operation: "assign_leader"; teamId: number; leaderId: number }
   | { operation: "add_members" | "remove_members"; teamId: number; userIds: number[] };
 
-export function TeamProfile({ team, employees, actorId, storeId, storeName, permissions }: {
+export function TeamProfile({ team, employees, actorId, storeId, storeName, permissions, cleaning }: {
   team: Team; employees: TeamPerson[]; actorId: number; storeId: number; storeName: string; permissions: PermissionKey[];
+  cleaning: Awaited<ReturnType<typeof getTeamCleaningStats>>;
 }) {
   const router = useRouter();
   const { workspace, displayPermissions, loading } = usePermissions();
@@ -121,6 +123,14 @@ export function TeamProfile({ team, employees, actorId, storeId, storeName, perm
     <div className="team-workspace-columns">
       <div className="team-workspace-side">
         <section className="team-panel"><h2>Team details</h2><dl className="team-details"><div><dt>Store</dt><dd>{storeName}</dd></div><div><dt>Created</dt><dd>{dateLabel}</dd></div><div><dt>Status</dt><dd>{team.isActive ? "Active" : "Inactive"}</dd></div></dl></section>
+        {cleaning && <section className="team-panel"><h2>Cleaning</h2>
+          <p>{cleaning.completed} completed this month · {cleaning.applause} Applause Points earned</p>
+          <strong>Today&apos;s opportunities</strong>
+          <p>{cleaning.today.length ? cleaning.today.join(", ") : "None"}</p>
+          <strong>Recent completions</strong>
+          {cleaning.recent.length ? <ul>{cleaning.recent.map((item) => <li key={item.id}>{item.name} · {new Intl.DateTimeFormat("en-US",
+            { dateStyle: "medium", timeZone: cleaning.timezone }).format(new Date(item.completedAt))}</li>)}</ul> : <p>None yet</p>}
+        </section>}
         <section className="team-panel"><div className="team-section-header"><h2>Leadership</h2>{canChangeLeader && <button className="team-text-button" type="button" onClick={() => { setMessage(null); setDialog("leader"); }}>Change leader</button>}</div>
           <div className="team-leader"><span className="directory-avatar" aria-hidden="true">{initials(team.leaderName)}</span><div><strong>{team.leaderName}</strong><div><RoleBadge name={leader?.roleName ?? "Unavailable"} /></div></div></div>
           <span className="team-leader-badge"><Crown size={13} /> Team leader</span>

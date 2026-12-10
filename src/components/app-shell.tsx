@@ -16,6 +16,8 @@ import { signOut } from "@/app/actions/auth";
 import { usePermissions } from "@/components/permission-context";
 import { navigation } from "@/lib/navigation";
 import { meetsRequirement } from "@/lib/permissions";
+import type { getTrainingNotifications } from "@/lib/training";
+import type { getAssignedTaskNotifications } from "@/lib/assigned-tasks";
 
 function StorePicker() {
   const { workspace, switchStore, loading, error } = usePermissions();
@@ -43,7 +45,13 @@ function StorePicker() {
   );
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({ children, trainingNotifications, trainingNotificationsError = false, taskNotifications, taskNotificationsError = false }: {
+  children: React.ReactNode;
+  trainingNotifications?: Awaited<ReturnType<typeof getTrainingNotifications>>;
+  trainingNotificationsError?: boolean;
+  taskNotifications?: Awaited<ReturnType<typeof getAssignedTaskNotifications>>;
+  taskNotificationsError?: boolean;
+}) {
   const pathname = usePathname();
   const { workspace, loading, displayPermissions, previewRoleId, debugCatalog, setPreviewRoleId } = usePermissions();
   const [collapsed, setCollapsed] = useState(false);
@@ -53,6 +61,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     !item.requirement || (!loading && meetsRequirement(displayPermissions, item.requirement));
   const visibleNavigation = navigation.filter(canSeeNavigationItem);
   const mobileNavigation = navigation.filter((item) => item.mobileLabel && canSeeNavigationItem(item));
+  const trainingCount = !loading && trainingNotifications && trainingNotifications.storeId === workspace.current?.store.id &&
+    trainingNotifications.actorId === workspace.user.id ? trainingNotifications : null;
+  const trainingBadge = trainingCount && trainingCount.total > 0
+    ? <strong className={`nav-training-badge${trainingCount.overdue ? " overdue" : ""}`} aria-label={`${trainingCount.total} training actions${trainingCount.overdue ? ", including overdue" : ""}`}>{trainingCount.total}</strong>
+    : null;
+  const taskCount = !loading && taskNotifications && taskNotifications.storeId === workspace.current?.store.id &&
+    taskNotifications.actorId === workspace.user.id ? taskNotifications : null;
+  const taskBadge = taskCount && taskCount.myCount > 0
+    ? <strong className={`nav-training-badge${taskCount.overdueCount ? " overdue" : ""}`}
+      aria-label={`${taskCount.myCount} task actions${taskCount.overdueCount ? ", including overdue" : ""}`}>{taskCount.myCount}</strong> : null;
+  const approvalBadge = taskCount && taskCount.approvalCount > 0
+    ? <strong className="nav-training-badge" aria-label={`${taskCount.approvalCount} approvals`}>{taskCount.approvalCount}</strong> : null;
 
   return (
     <div className={`app-shell${collapsed ? " sidebar-collapsed" : ""}`}>
@@ -87,6 +107,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 <Icon aria-hidden="true" size={19} strokeWidth={1.8} />
                 <span>{label}</span>
+                {href === "/training" && (trainingBadge || (trainingNotificationsError && <strong className="nav-training-error" title="Training notifications could not be loaded" aria-label="Training notifications could not be loaded">!</strong>))}
+                {href === "/tasks" && (taskBadge || (taskNotificationsError && <strong className="nav-training-error" title="Task notifications could not be loaded" aria-label="Task notifications could not be loaded">!</strong>))}
+                {href === "/approvals" && (approvalBadge || (taskNotificationsError && <strong className="nav-training-error" title="Approval notifications could not be loaded" aria-label="Approval notifications could not be loaded">!</strong>))}
               </Link>
             );
           })}
@@ -163,6 +186,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             <Icon aria-hidden="true" size={20} />
             <span>{mobileLabel ?? label}</span>
+            {href === "/training" && (trainingBadge || (trainingNotificationsError && <strong className="nav-training-error" title="Training notifications could not be loaded" aria-label="Training notifications could not be loaded">!</strong>))}
+            {href === "/tasks" && (taskBadge || (taskNotificationsError && <strong className="nav-training-error" title="Task notifications could not be loaded" aria-label="Task notifications could not be loaded">!</strong>))}
           </Link>
         ))}
       </nav>

@@ -399,6 +399,21 @@ select:focus-visible {
   letter-spacing: 0.12em;
 }
 
+.nav-training-badge, .nav-training-error {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #fbbf24;
+  color: #422006;
+  font-size: 11px;
+}
+.nav-training-badge.overdue, .nav-training-error { background: #dc2626; color: white; }
+.nav-link .nav-training-badge, .nav-link .nav-training-error { margin-left: auto; }
+.sidebar-collapsed .nav-link .nav-training-badge, .sidebar-collapsed .nav-link .nav-training-error { margin-left: 0; }
 .nav-link {
   display: flex;
   min-height: 44px;
@@ -2353,6 +2368,7 @@ select:focus-visible {
   }
 
   .mobile-nav-link {
+    position: relative;
     display: flex;
     min-width: 52px;
     min-height: 44px;
@@ -2364,6 +2380,11 @@ select:focus-visible {
     color: var(--text-muted);
     font-size: 8px;
     font-weight: 550;
+  }
+  .mobile-nav-link .nav-training-badge, .mobile-nav-link .nav-training-error {
+    position: absolute;
+    top: -3px;
+    right: 0;
   }
 
   .mobile-nav-link.active {
