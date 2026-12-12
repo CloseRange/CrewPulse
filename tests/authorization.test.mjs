@@ -142,8 +142,40 @@ const { getProfileTraining } = require("../src/lib/profile-training.ts");
 const { crewTrainingStatus } = require("../src/lib/training-notifications.ts");
 const { trainingAction } = require("../src/app/actions/training.ts");
 const { getAssignedTaskWorkspace } = require("../src/lib/assigned-tasks.ts");
+const { timeOffAction } = require("../src/app/(app)/time-off/actions.ts");
+const { calendarAction } = require("../src/app/(app)/calendar/actions.ts");
 const { getCleaningPool } = require("../src/lib/cleaning-pool.ts");
 const { assignedTaskAction } = require("../src/app/actions/assigned-tasks.ts");
+
+test("time-off actions derive actor and selected store from the session", async () => {
+  reset();
+  selectedStore = "12";
+  assert.equal((await timeOffAction({ operation: "save", requestId: null, startDate: "2027-01-02", endDate: "2027-01-03",
+    actorId: 999, storeId: 999 })).success, "Time off updated.");
+  assert.deepEqual(rpcCalls.at(-1), { name: "cp_time_off_save_checked",
+    args: { p_actor: 1, p_store: 12, p_request: null, p_start: "2027-01-02", p_end: "2027-01-03" } });
+  assert.ok((await timeOffAction({ operation: "save", requestId: null, startDate: "2027-01-04", endDate: "2027-01-03" })).error);
+  session = null;
+  assert.ok((await timeOffAction({ operation: "delete", requestId: 1 })).error);
+});
+
+test("calendar event actions derive actor and store from session and reject invalid inputs", async () => {
+  reset();
+  selectedStore = "12";
+  assert.equal((await calendarAction({ operation: "save", eventId: null, date: "2027-01-02",
+    title: " Meeting ", description: "", icon: "star", color: "#6366F1", actorId: 999, storeId: 999 })).success, "Calendar updated.");
+  assert.deepEqual(rpcCalls.at(-1), { name: "cp_calendar_event_save_checked",
+    args: { p_actor: 1, p_store: 12, p_event: null, p_date: "2027-01-02", p_title: "Meeting", p_description: "", p_icon: "star", p_color: "#6366F1" } });
+  rpcError = { code: "23505" };
+  assert.match((await calendarAction({ operation: "save", eventId: null, date: "2027-01-02",
+    title: "Another", description: "", icon: "star", color: "#6366F1" })).error, /already has an event/);
+  rpcError = null;
+  assert.ok((await calendarAction({ operation: "save", eventId: null, date: "2027-01-02",
+    title: "Another", description: "", icon: "unknown", color: "#6366F1" })).error);
+  assert.ok((await calendarAction({ operation: "save", eventId: null, date: "2027-02-30", title: "", description: "" })).error);
+  session = null;
+  assert.ok((await calendarAction({ operation: "delete", eventId: 1 })).error);
+});
 
 test("cleaning pool uses scoped reward snapshots and store business dates for cooldown", async () => {
   reset();
@@ -593,7 +625,7 @@ test("training actions derive actor and store from the authenticated workspace",
   assert.equal(rpcCalls[0].args.p_actor, 1);
   assert.equal(rpcCalls[0].args.p_store, 12);
   assert.deepEqual(rpcCalls[0].args.p_ids, [42]);
-  assert.deepEqual(revalidations, [["/training", "page"]]);
+  assert.deepEqual(revalidations, [["/training", "page"], ["/dashboard", "page"]]);
   assert.ok((await trainingAction({ operation: "conduct", ids: [42, 42] })).error);
   assert.equal(rpcCalls.length, 1);
 });

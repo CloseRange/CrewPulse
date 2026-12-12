@@ -1,5 +1,5 @@
 import {
-  Award, BarChart3, CheckSquare2, GraduationCap, Home, MessageSquare,
+  Award, BarChart3, Calendar, CalendarDays, CheckSquare2, GraduationCap, Home, MessageSquare,
   Settings, ShieldCheck, Users, UsersRound,
 } from "lucide-react";
 import type { PermissionRequirement } from "@/lib/permissions";
@@ -19,6 +19,8 @@ export const navigation: NavigationItem[] = [
   { label: "Employees", href: "/employees", icon: Users, requirement: { permission: "employees.view" } },
   { label: "Teams", href: "/teams", icon: UsersRound, requirement: { permission: "teams.view" } },
   { label: "Training", href: "/training", icon: GraduationCap, mobileLabel: "Training" },
+  { label: "Time Off", href: "/time-off", icon: Calendar },
+  { label: "Calendar", href: "/calendar", icon: CalendarDays },
   { label: "Communication", href: "/communication", icon: MessageSquare, requirement: { permission: "communication.view" }, mobileLabel: "Chat" },
   { label: "Recognition", href: "/recognition", icon: Award, requirement: { permission: "recognition.view" }, mobileLabel: "Awards" },
   { label: "Reports", href: "/reports", icon: BarChart3, requirement: { any: ["reports.view", "reports.view_all_stores"] } },

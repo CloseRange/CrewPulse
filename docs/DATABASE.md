@@ -185,6 +185,43 @@ identify issues without blocking task completion or changing rewards. Inspection
 scores exclude informational questions and unanswered expected-answer questions.
 Apply the migration before deploying the matching application code.
 
+**Time off:** Apply `20261210230000_cp_time_off_requests_simple.sql` after the
+preceding `cp_` task migrations. The migration expects no existing
+`cp_time_off_request` or `cp_time_off_policy` tables. If an earlier attempt was
+applied, inspect its schema and data before proceeding; this migration deliberately
+does not drop or replace them.
+
+Active store members can create, edit, and delete their own requests. Grant
+`time_off.view_store` to the GM and other roles authorized to view store requests;
+grant `time_off.manage_policy` to roles allowed to change the notice warning.
+The migration creates those permission definitions but does not automatically grant
+them. Managers see requests with at least one day remaining, including today; their
+past requests are excluded unless they are the manager's own. There is no approval
+or denial. The default warning is 14 calendar days, calculated using the original
+submission date in the store's time zone; changing the policy recalculates warnings.
+Checked service-role RPCs enforce ownership and store access. Test on an isolated
+database before applying to a deployed environment.
+
+**Calendar:** Apply `20261211000000_cp_calendar_events.sql` after the simple
+time-off migration; migrations are not applied by the application. Grant the new
+`calendar.manage_events` permission to the GM and other roles permitted to create,
+edit, and delete store events. Grant `time_off.view_store` to roles allowed to see
+other employees' time off. The calendar includes historical requests for these roles;
+other active members see only their own requests and shared store events. Events are
+all-day, scoped to one store, and have an optional description. Checked server-only
+RPCs enforce membership and permissions. The store must have a valid IANA time zone.
+Test the migration on an isolated database before deploying.
+
+Apply `20261211010000_cp_calendar_event_appearance.sql` afterward to add event
+icons and colors and enforce one event per store per day. Existing events receive
+a default appearance. If multiple events already exist for a store date, the migration
+stops without deleting data; resolve those duplicates before retrying. The application
+requires this migration for event appearance.
+
+Apply `20261211020000_cp_dashboard_upcoming_events.sql` after the calendar migrations
+to enable the dashboard's bounded, store-scoped upcoming-events query. The checked
+server-only function requires an active store membership.
+
 Unsubmitted tasks expire at their resolved deadline and are removed from actionable
 counts. Timely submissions remain reviewable after the deadline; a late return for
 correction is missed until explicitly reopened. `cp_task_deadline_event` records

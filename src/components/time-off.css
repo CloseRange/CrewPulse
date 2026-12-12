@@ -1,0 +1,9 @@
+.time-off-list { display: grid; gap: 8px; }
+.time-off-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); }
+.time-off-row > div:first-child { display: grid; gap: 5px; }
+.time-off-row small { color: var(--text-muted); }
+.time-off-actions { display: flex; gap: 8px; }
+.time-off-warning { color: #b45309; font-size: 12px; font-weight: 700; }
+:root[data-theme="dark"] .time-off-warning { color: #fbbf24; }
+.directory-dialog.time-off-drawer { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(440px, 100%); max-width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) .time-off-warning { color: #fbbf24; } }

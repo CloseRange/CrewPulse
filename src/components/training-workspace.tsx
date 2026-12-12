@@ -67,12 +67,16 @@ export function TrainingCompletion({ name, completion }: { name: string; complet
   </div>;
 }
 
-export function TrainingWorkspaceView({ data }: { data: TrainingWorkspace }) {
+export function TrainingWorkspaceView({ data, initialAssignment = null, initialView }: {
+  data: TrainingWorkspace; initialAssignment?: number | null; initialView?: string;
+}) {
   const router = useRouter();
   const { workspace, displayPermissions, loading } = usePermissions();
   const { confirm, confirmationDialog } = useConfirmation();
   const [pending, startTransition] = useTransition();
-  const [tab, setTab] = useState<Tab>("learning");
+  const initialTrainee = data.assignments.find((item) => item.id === initialAssignment && item.userActive &&
+    item.trainerId === data.actorId && item.userId !== data.actorId);
+  const [tab, setTab] = useState<Tab>(initialTrainee || initialView === "crew" ? "trainees" : "learning");
   const [managementTab, setManagementTab] = useState<"library" | "groups" | "rollouts">("library");
   const [librarySearch, setLibrarySearch] = useState("");
   const [rolloutFilter, setRolloutFilter] = useState<"active" | "completed" | "cancelled">("active");
@@ -84,7 +88,7 @@ export function TrainingWorkspaceView({ data }: { data: TrainingWorkspace }) {
   const [editMaterials, setEditMaterials] = useState<{ label: string; url: string }[]>([]);
   const [addToGroup, setAddToGroup] = useState<Definition | null>(null);
   const [crewFilter, setCrewFilter] = useState<"current" | "all">("current");
-  const [crewDetailId, setCrewDetailId] = useState<number | null>(null);
+  const [crewDetailId, setCrewDetailId] = useState<number | null>(initialTrainee?.id ?? null);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
   const [exclusions, setExclusions] = useState<number[]>([]);
@@ -167,7 +171,7 @@ export function TrainingWorkspaceView({ data }: { data: TrainingWorkspace }) {
     {message && <p className={message.error ? "training-error" : "training-toast"} role={message.error ? "alert" : "status"}>{message.text}</p>}
     {pending && <p role="status" className="training-muted">Saving…</p>}
     {tab === "learning" && <MyLearning assignments={learning} groups={data.assignedGroups} actorId={data.actorId}
-      timezone={data.timezone} now={now} pending={pending} action={action} />}
+      timezone={data.timezone} now={now} pending={pending} action={action} initialAssignment={initialAssignment} />}
     {tab === "trainees" && <section className="training-section">
       <div className="training-section-title"><div><h2>My Crew</h2><p>Your direct reports and other assigned trainees.</p></div><Users size={19} /></div>
       <label className="training-filter">Show <select value={crewFilter} onChange={(event) => setCrewFilter(event.target.value as typeof crewFilter)}>

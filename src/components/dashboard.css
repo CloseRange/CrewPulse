@@ -1,0 +1,28 @@
+.dashboard-header { display:flex; align-items:center; gap:14px; margin-bottom:22px; }
+.dashboard-avatar { display:grid; place-items:center; width:48px; height:48px; flex:none; border-radius:14px; background:color-mix(in srgb,var(--primary) 16%,var(--surface)); color:var(--primary); font-weight:700; }
+.dashboard-header h1 { margin:0; font-size:clamp(22px,3vw,28px); }
+.dashboard-header p { color:var(--text-muted); margin:4px 0 0; font-size:13px; }
+.dashboard-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.dashboard-stat, .dashboard-panel { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:16px; }
+.dashboard-stat { display:grid; gap:6px; min-height:96px; }
+.dashboard-stat:hover, .dashboard-row:hover { border-color:var(--primary); }
+.dashboard-stat span, .dashboard-muted { color:var(--text-muted); font-size:13px; }
+.dashboard-stat strong { font-size:23px; }
+.dashboard-columns { display:grid; grid-template-columns:minmax(0,2fr) minmax(260px,1fr); align-items:start; gap:14px; margin-top:14px; }
+.dashboard-stack { display:grid; gap:14px; min-width:0; }
+.dashboard-panel h2 { margin:0; font-size:16px; }
+.dashboard-panel-heading { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:8px; }
+.dashboard-panel-heading a, .dashboard-link { color:var(--primary); font-size:13px; font-weight:600; }
+.dashboard-row { display:flex; justify-content:space-between; align-items:center; gap:12px; min-height:52px; border-bottom:1px solid var(--border); padding:9px 0; }
+.dashboard-row:last-child { border-bottom:0; }
+.dashboard-row strong, .dashboard-row small { display:block; }
+.dashboard-row small { color:var(--text-muted); margin-top:3px; }
+.dashboard-row span { flex-shrink:0; font-size:12px; color:var(--text-muted); }
+.dashboard-error { color:var(--error); font-size:13px; }
+.dashboard-currencies { display:flex; flex-wrap:wrap; gap:18px; margin-top:14px; }
+.dashboard-currency { display:grid; gap:4px; font-size:13px; }
+.dashboard-currency strong { font-size:20px; }
+.dashboard-shortcuts { display:flex; flex-wrap:wrap; gap:8px; }
+.dashboard-shortcuts a { min-height:44px; }
+@media(max-width:900px) { .dashboard-columns { grid-template-columns:1fr; } }
+@media(max-width:600px) { .dashboard-stats { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; } .dashboard-stat,.dashboard-panel { padding:12px; } }

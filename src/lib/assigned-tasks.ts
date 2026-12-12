@@ -78,7 +78,7 @@ export async function getAssignedTaskNotifications(workspace: WorkspaceContext) 
     myCount: counts.my_count, overdueCount: counts.overdue_count, approvalCount: counts.approval_count };
 }
 
-export async function getAssignedTaskWorkspace(workspace: WorkspaceContext) {
+export async function getAssignedTaskWorkspace(workspace: WorkspaceContext, sharedDirectory?: ReturnType<typeof getEmployeeDirectory>) {
   const current = workspace.current;
   if (!current) throw new Error("An active store is required.");
   const db = createCrewPulseClient();
@@ -90,7 +90,7 @@ export async function getAssignedTaskWorkspace(workspace: WorkspaceContext) {
   const canVerifyAll = hasPermission(permissions, "tasks.verify_all");
   const canVerify = hasPermission(permissions, "tasks.verify");
   const [directory, instances, assignments, recipients, teams, teamMembers, storeResult, checklistProbe, exclusionProbe, schedulerProbe, eventProbe, roles] = await Promise.all([
-    getEmployeeDirectory(workspace),
+    sharedDirectory ?? getEmployeeDirectory(workspace),
     readPages(z.array(instanceSchema), (start, end) => db.from("cp_task_instance")
       .select("id,name,description,subcategory,priority,approval_mode,requires_photo,applause_points,crew_credits,due_at,created_by,created_at,available_at,generation_key,is_optional,config,business_date")
       .eq("store_id", storeId).eq("category", 4).order("id").range(start, end), "assigned task instances"),

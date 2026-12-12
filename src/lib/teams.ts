@@ -14,7 +14,7 @@ const teamSchema = z.object({
 });
 const memberSchema = z.object({ team_id: id, store_id: id, user_id: id });
 
-export async function getTeamDirectory(workspace: WorkspaceContext): Promise<TeamDirectory> {
+export async function getTeamDirectory(workspace: WorkspaceContext, sharedDirectory?: ReturnType<typeof getEmployeeDirectory>): Promise<TeamDirectory> {
   const current = workspace.current;
   if (!current) throw new Error("An active store is required.");
   const db = createCrewPulseClient();
@@ -25,7 +25,7 @@ export async function getTeamDirectory(workspace: WorkspaceContext): Promise<Tea
     readPages(z.array(memberSchema), (start, end) => db.from("cp_team_user")
       .select("team_id,store_id,user_id").eq("store_id", current.store.id)
       .order("team_id").order("user_id").range(start, end), "team memberships"),
-    getEmployeeDirectory(workspace),
+    sharedDirectory ?? getEmployeeDirectory(workspace),
   ]);
   const employees = directory.employees.map((employee): TeamPerson => ({
     id: employee.id,
@@ -46,9 +46,11 @@ export async function getTeamDirectory(workspace: WorkspaceContext): Promise<Tea
     throw new Error("A team membership references a team outside the selected store.");
   }
   const membersByTeam = new Map<number, TeamPerson[]>();
+  const teamsWithHiddenMembers = new Set<number>();
   const teamById = new Map(rows.map((team) => [team.id, team]));
   for (const membership of memberships) {
     const person = people.get(membership.user_id);
+    if (!person) teamsWithHiddenMembers.add(membership.team_id);
     if (!person?.active) continue;
     const members = membersByTeam.get(membership.team_id) ?? [];
     const team = teamById.get(membership.team_id);
@@ -63,6 +65,7 @@ export async function getTeamDirectory(workspace: WorkspaceContext): Promise<Tea
       isActive: row.is_active, createdAt: row.created_at, leaderId: row.leader_id,
       leaderName: leader?.name ?? "Unavailable employee", leaderActive: leader?.active ?? false,
       canManage: row.leader_id === workspace.user.id || Boolean(leader?.canManage),
+      hasHiddenMembers: teamsWithHiddenMembers.has(row.id),
       members: (membersByTeam.get(row.id) ?? []).sort((a, b) => a.name.localeCompare(b.name)),
     };
   }).sort((a, b) => a.name.localeCompare(b.name));

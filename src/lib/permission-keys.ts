@@ -9,6 +9,7 @@ export const permissionKeys = [
   "announcements.manage",
   "announcements.view_acknowledgments",
   "audit.view",
+  "calendar.manage_events",
   "certifications.award",
   "certifications.manage",
   "certifications.revoke",
@@ -113,6 +114,14 @@ export const permissionKeys = [
   "teams.edit",
   "teams.manage_members",
   "teams.view",
+  "time_off.cancel_own",
+  "time_off.create",
+  "time_off.manage_policy",
+  "time_off.override_policy",
+  "time_off.review",
+  "time_off.view_own",
+  "time_off.view_store",
+  "time_off.view_subordinate",
   "training.manage",
 ] as const;
 

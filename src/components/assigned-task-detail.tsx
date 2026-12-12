@@ -8,6 +8,7 @@ import { RewardDisplay } from "@/components/reward-display";
 import { TaskTeam } from "@/components/task-team";
 import { ChecklistResponseField } from "@/components/checklist-response-field";
 import { inspectionResults, isInspectionIssue } from "@/lib/checklist-inspection";
+import { dashboardHasInspectionIssue } from "@/lib/dashboard-summary";
 import { taskActionable, taskOverdue } from "@/lib/assigned-task-notifications";
 import type { AssignedTaskWorkspace } from "@/lib/assigned-tasks";
 
@@ -22,13 +23,7 @@ export function taskDate(value: string | null, timezone: string) {
 }
 
 export function taskHasInspectionIssue(task: AssignedTask) {
-  const isIssue = (requirementId: number, response: boolean | string | null) => {
-    const requirement = task.checklist.find((step) => step.id === requirementId);
-    return requirement?.responseType === "yes_no" && isInspectionIssue({
-      answer: typeof response === "boolean" ? response : null, expectedAnswer: requirement.expectedAnswer });
-  };
-  return task.checklist.some((step) => isIssue(step.id, step.response)) ||
-    task.history.some((entry) => entry.checklist.some((step) => isIssue(step.requirementId, step.response)));
+  return dashboardHasInspectionIssue(task);
 }
 
 export function AssignedTaskHistory({ task, timezone, issuesOnly = false }: { task: AssignedTask; timezone: string; issuesOnly?: boolean }) {

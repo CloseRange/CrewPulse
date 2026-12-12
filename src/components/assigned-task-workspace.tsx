@@ -61,31 +61,44 @@ function BonusCard({ task, timezone, canSubmit, open }: { task: AssignedTask; ti
   </button>;
 }
 
-export function AssignedTaskWorkspaceView({ data, cleaning }: { data: AssignedTaskWorkspace; cleaning?: CleaningPool }) {
+export function AssignedTaskWorkspaceView({ data, cleaning, initialAssignment = null, initialView, initialCreate = false }: {
+  data: AssignedTaskWorkspace; cleaning?: CleaningPool; initialAssignment?: number | null; initialView?: string; initialCreate?: boolean;
+}) {
   const router = useRouter();
-  const { displayPermissions, loading } = usePermissions();
+  const { workspace, displayPermissions, loading } = usePermissions();
   const { confirm, confirmationDialog } = useConfirmation();
-  const can = (permission: PermissionKey) => !loading && data.permissions.includes(permission) &&
+  const matches = !loading && workspace.current?.store.id === data.storeId && workspace.user.id === data.actorId;
+  const canInitially = (permission: PermissionKey) => data.permissions.includes(permission) && displayPermissions.includes(permission);
+  const can = (permission: PermissionKey) => matches && data.permissions.includes(permission) &&
     displayPermissions.includes(permission);
   const canCreate = can("tasks.create") && can("tasks.assign");
   const showCrew = can("tasks.view_subordinates") || can("tasks.view_all");
   const managementPermissions: PermissionKey[] = ["tasks.create", "tasks.assign", "tasks.view_all", "tasks.edit", "tasks.cancel",
     "tasks.exempt", "tasks.reassign", "tasks.override_deadline"];
   const showManagement = managementPermissions.some(can);
-  const [tab, setTab] = useState<"mine" | "crew" | "manage">("mine");
-  const [managementView, setManagementView] = useState<"tasks" | "missed" | "cleaning">("tasks");
+  const initialShowCrew = canInitially("tasks.view_subordinates") || canInitially("tasks.view_all");
+  const initialShowManagement = managementPermissions.some(canInitially);
+  const [tab, setTab] = useState<"mine" | "crew" | "manage">(
+    initialView === "crew" && initialShowCrew ? "crew" : ["manage", "missed", "issues"].includes(initialView ?? "") && initialShowManagement ? "manage" : "mine");
+  const [managementView, setManagementView] = useState<"tasks" | "missed" | "cleaning">(initialView === "missed" && initialShowManagement ? "missed" : "tasks");
   const [history, setHistory] = useState<"todo" | "upcoming" | "submitted" | "history">("todo");
   const [search, setSearch] = useState("");
-  const [managementStatus, setManagementStatus] = useState("active");
+  const [managementStatus, setManagementStatus] = useState(initialView === "issues" && initialShowManagement ? "all" : "active");
   const [managementPriority, setManagementPriority] = useState("all");
-  const [inspectionFilter, setInspectionFilter] = useState("all");
+  const [inspectionFilter, setInspectionFilter] = useState(initialView === "issues" && initialShowManagement ? "issues" : "all");
   const [assignee, setAssignee] = useState("all");
   const [reportLeader, setReportLeader] = useState<number | null>(null);
-  const [editing, setEditing] = useState<AssignedTask | "new" | null>(null);
+  const [editing, setEditing] = useState<AssignedTask | "new" | null>(
+    initialCreate && canInitially("tasks.create") && canInitially("tasks.assign") ? "new" : null);
   const [editingSchedule, setEditingSchedule] = useState<AssignedTaskWorkspace["recurrences"][number] | null>(null);
-  const [selected, setSelected] = useState<AssignedTask | null>(null);
-  const refreshedSelected = selected ? data.assignments.find((task) => task.id === selected.id) ?? selected : null;
-  const liveSelected = refreshedSelected?.isMine ? { ...refreshedSelected, status: refreshedSelected.myStatus } : refreshedSelected;
+  const [selected, setSelected] = useState<AssignedTask | null>(() =>
+    data.assignments.find((task) => task.id === initialAssignment) ?? null);
+  const refreshedSelected = selected ? data.assignments.find((task) => task.id === selected.id) ?? null : null;
+  const visibleSelected = !loading && refreshedSelected && (refreshedSelected.isMine ||
+    (showManagement && refreshedSelected.inScope) ||
+    (showCrew && refreshedSelected.userId !== null && data.directReports.some((person) => person.id === refreshedSelected.userId)))
+    ? refreshedSelected : null;
+  const liveSelected = visibleSelected?.isMine ? { ...visibleSelected, status: visibleSelected.myStatus } : visibleSelected;
   const [progress, setProgress] = useState<AssignedTask[] | null>(null);
   const [manage, setManage] = useState<{ task: AssignedTask; operation: "deadline" | "reopen_missed" | "reassign" | "exempt_member" |
     "reissue_missed" | "exempt_missed" | "cancel_missed" } | null>(null);
@@ -185,6 +198,7 @@ export function AssignedTaskWorkspaceView({ data, cleaning }: { data: AssignedTa
     if (await action({ operation, assignmentId: task.id, targetId: null, dueAt: null })) setSelected(null);
   }
   function closeDetails() { setSelected(null); setError(""); }
+  if (!matches) return <p role="status">Loading tasks for the selected store…</p>;
   return <>
     {confirmationDialog}
     <PageHeading eyebrow="DAILY RHYTHM" title="Tasks" description="Keep work moving across your store."
@@ -311,7 +325,7 @@ export function AssignedTaskWorkspaceView({ data, cleaning }: { data: AssignedTa
       {progress && <div className="assigned-list">{progress.map((task) => <button key={task.id} type="button" className="assigned-progress-row"
         onClick={() => { setProgress(null); setSelected(task); }}><span>{task.assigneeName}</span><span>{taskStatus(task.status)}</span></button>)}</div>}
     </TeamDialog>
-    <TeamDialog open={editing !== null} title={editing === "new" ? "Create task" : "Edit task"} wide onClose={() => !pending && setEditing(null)}>
+    <TeamDialog open={editing !== null && (editing === "new" ? canCreate : can("tasks.edit"))} title={editing === "new" ? "Create task" : "Edit task"} wide onClose={() => !pending && setEditing(null)}>
       {editing && <>{error && <p className="assigned-error" role="alert">{error}</p>}
         <AssignedTaskEditor key={editing === "new" ? "new" : editing.id} data={data} task={editing === "new" ? null : editing} pending={pending}
           submit={(value) => void action(value).then((success) => { if (success) setEditing(null); })} close={() => setEditing(null)} /></>}

@@ -79,14 +79,14 @@ export async function getTrainingNotifications(workspace: WorkspaceContext) {
   };
 }
 
-export async function getTrainingWorkspace(workspace: WorkspaceContext) {
+export async function getTrainingWorkspace(workspace: WorkspaceContext, sharedDirectory?: ReturnType<typeof getEmployeeDirectory>) {
   const current = workspace.current;
   if (!current) throw new Error("An active store is required.");
   const actor = workspace.user.id;
   const manager = hasPermission(current.permissions, "training.manage");
   const db = createCrewPulseClient();
   const [directory, rows, rollouts, definitions, attachments, storeResult] = await Promise.all([
-    getEmployeeDirectory(workspace),
+    sharedDirectory ?? getEmployeeDirectory(workspace),
     readPages(z.array(assignmentSchema), (start, end) => {
       const query = db.from("cp_training_assignment")
         .select("id,rollout_id,user_id,trainer_id,parent_assignment_id,status,unlocked_at,deadline_at,conducted_at,confirmed_at")

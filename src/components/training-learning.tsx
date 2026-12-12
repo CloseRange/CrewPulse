@@ -110,12 +110,14 @@ export function TrainingGroupRows({ items, groups, userId, include, renderRow }:
   </>;
 }
 
-export function MyLearning({ assignments, groups, actorId, timezone, now, pending, action }: {
+export function MyLearning({ assignments, groups, actorId, timezone, now, pending, action, initialAssignment = null }: {
   assignments: Assignment[]; groups: Group[]; actorId: number; timezone: string; now: number; pending: boolean;
   action: (operation: string, ids: number[], title: string, description: string) => void;
+  initialAssignment?: number | null;
 }) {
   const [filter, setFilter] = useState<Filter>("outstanding");
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(() =>
+    assignments.some((item) => item.id === initialAssignment && item.userId === actorId) ? initialAssignment : null);
   const selected = assignments.find((item) => item.id === selectedId);
   const associatedGroups = groups.filter((group) => group.userId === actorId && selected && group.assignmentIds.includes(selected.id));
   const ready = assignments.filter((item) => item.status === "awaiting_confirmation" ||

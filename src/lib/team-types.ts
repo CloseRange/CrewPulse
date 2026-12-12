@@ -25,6 +25,7 @@ export type Team = {
   leaderActive: boolean;
   canManage: boolean;
   members: TeamPerson[];
+  hasHiddenMembers: boolean;
 };
 
 export type TeamDirectory = {

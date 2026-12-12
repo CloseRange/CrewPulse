@@ -77,6 +77,7 @@ export async function trainingAction(value: unknown): Promise<{
   }
   if (change.operation === "cascade_preview") return { preview: previewSchema.parse(result.data) };
   revalidatePath("/training", "page");
+  revalidatePath("/dashboard", "page");
   if (change.operation === "group_assign") revalidatePath(`/employees/${change.userId}`, "page");
   return { success: "Training change saved." };
 }

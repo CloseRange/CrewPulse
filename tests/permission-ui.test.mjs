@@ -31,6 +31,8 @@ Module._load = function (request, parent, isMain) {
   if (request === "@/app/actions/training") return { trainingAction() {} };
   if (request === "@/app/actions/assigned-tasks") return { assignedTaskAction() {} };
   if (request === "@/app/actions/cleaning-pool") return { cleaningPoolAction() {} };
+  if (request === "@/app/(app)/time-off/actions") return { timeOffAction() {} };
+  if (request === "@/app/(app)/calendar/actions") return { calendarAction() {} };
   if (request.endsWith(".css")) return {};
   if (request === "@/components/theme-toggle") return { ThemeToggle: () => null };
   if (request.startsWith("@/")) {
@@ -57,12 +59,16 @@ const { MyLearning, TrainingGroupRows, TrainingRow, groupTrainingAssignments } =
 const { AssignedTaskWorkspaceView } = require("../src/components/assigned-task-workspace.tsx");
 const { AssignedTaskDetail, taskHasInspectionIssue } = require("../src/components/assigned-task-detail.tsx");
 const { ChecklistResponseField } = require("../src/components/checklist-response-field.tsx");
+const { TimeOffWorkspace } = require("../src/components/time-off-workspace.tsx");
+const { CalendarWorkspace } = require("../src/components/calendar-workspace.tsx");
+const { DashboardGuard } = require("../src/components/dashboard-guard.tsx");
 const { RewardDisplay } = require("../src/components/reward-display.tsx");
 const { CleaningPoolSection } = require("../src/components/cleaning-pool.tsx");
 const { AssignedTaskEditor } = require("../src/components/assigned-task-editor.tsx");
 const { AssignedTaskApprovals } = require("../src/components/assigned-task-approvals.tsx");
 const { formatTaskCountdown } = require("../src/lib/task-countdown.ts");
 const { crewTaskStatistics } = require("../src/lib/assigned-task-notifications.ts");
+const { dashboardBusinessDate, dashboardSharedOperations, dashboardHasInspectionIssue } = require("../src/lib/dashboard-summary.ts");
 
 const workspace = {
   user: { id: 1, first_name: "Test", last_name: "Manager", username: "manager", is_global_admin: true },
@@ -71,6 +77,79 @@ const workspace = {
 };
 workspace.memberships = [workspace.current];
 const catalog = { permissions: [], roles: [{ id: 23, name: "Crew", rank: 0, permissionIds: [], employeeCount: 0 }] };
+
+test("dashboard hides stale store data and role-preview data", () => {
+  const renderGuard = (currentWorkspace, loading, previewRoleId) => renderToStaticMarkup(React.createElement(PermissionContext.Provider,
+    { value: { workspace: currentWorkspace, loading, previewRoleId } },
+    React.createElement(DashboardGuard, { actorId: 1, storeId: 11 }, "Private dashboard data")));
+  assert.match(renderGuard(workspace, false, null), /Private dashboard data/);
+  assert.doesNotMatch(renderGuard(workspace, true, null), /Private dashboard data/);
+  assert.doesNotMatch(renderGuard(workspace, false, 23), /Private dashboard data/);
+  assert.doesNotMatch(renderGuard({ ...workspace, current: { store: { id: 12 } } }, false, null), /Private dashboard data/);
+});
+
+test("dashboard summaries use the store business day and count only scoped shared mandatory tasks", () => {
+  const now = Date.parse("2026-12-10T09:30:00Z");
+  assert.equal(dashboardBusinessDate(now, "America/Chicago", "04:00:00"), "2026-12-09");
+  assert.equal(dashboardBusinessDate(now, "America/Chicago", "03:00:00"), "2026-12-10");
+  assert.equal(dashboardBusinessDate(now, "America/Chicago", null), null);
+  const base = { id: 1, isSharedStore: true, isOptional: false, businessDate: "2026-12-09",
+    status: 1, availableAt: "2026-12-10T08:00:00Z", dueAt: "2026-12-10T10:00:00Z" };
+  assert.deepEqual(dashboardSharedOperations([base, base, { ...base, id: 2, status: 5 },
+    { ...base, id: 3, isOptional: true }, { ...base, id: 4, isSharedStore: false },
+    { ...base, id: 5, businessDate: "2026-12-10" }, { ...base, id: 6, status: 7 },
+    { ...base, id: 7, availableAt: "2026-12-10T10:00:00Z" },
+    { ...base, id: 8, status: 3 }], "2026-12-09", now),
+  { total: 5, completed: 1, missed: 1, upcoming: 1, actionable: 1, awaiting: 1 });
+  const inspection = { checklist: [{ id: 1, responseType: "yes_no", expectedAnswer: false, response: false }],
+    history: [{ checklist: [{ requirementId: 1, response: true }] }] };
+  assert.equal(dashboardHasInspectionIssue(inspection), true);
+  assert.equal(dashboardHasInspectionIssue({ ...inspection,
+    checklist: [{ ...inspection.checklist[0], expectedAnswer: null }] }), false);
+});
+
+test("time off is available to members and manager controls follow displayed and actual permission", () => {
+  const data = { today: "2026-12-10", noticeDays: 14, canViewStore: true, canManagePolicy: true,
+    requests: [{ id: 1, userId: 1, name: "Test", startDate: "2026-12-20", endDate: "2026-12-21",
+      submittedAt: "2026-12-10T12:00:00Z", submittedDate: "2026-12-10", shortNotice: true, isMine: true },
+    { id: 2, userId: 2, name: "Other", startDate: "2026-12-22", endDate: "2026-12-22",
+      submittedAt: "2026-12-10T12:00:00Z", submittedDate: "2026-12-10", shortNotice: true, isMine: false }] };
+  const renderTimeOff = (displayPermissions, state = data) => renderToStaticMarkup(React.createElement(PermissionContext.Provider,
+    { value: { workspace, displayPermissions, loading: false } }, React.createElement(TimeOffWorkspace, { data: state })));
+  const manager = renderTimeOff(["time_off.view_store", "time_off.manage_policy"]);
+  assert.match(manager, /Store requests/);
+  assert.match(manager, /Settings/);
+  assert.match(manager, /Less than 14 days/);
+  assert.doesNotMatch(manager, /Other/);
+  const employee = renderTimeOff([]);
+  assert.match(employee, /Request time off/);
+  assert.doesNotMatch(employee, /Store requests|Settings|Other/);
+  assert.doesNotMatch(renderTimeOff(["time_off.view_store"], { ...data, canViewStore: false }), /Store requests/);
+});
+
+test("calendar shows shared events and gates manager data and controls on actual and displayed permissions", () => {
+  const data = { month: "2026-12-01", today: "2026-12-10", canViewStore: true, canManageEvents: true,
+    events: [{ id: 1, date: "2026-12-10", title: "Store meeting", description: "", icon: "star", color: "#6366F1" }],
+    requests: [{ id: 1, startDate: "2026-12-09", endDate: "2026-12-11", isMine: false, name: "Other employee" },
+      { id: 2, startDate: "2026-12-10", endDate: "2026-12-10", isMine: false, name: "Another employee" }] };
+  const renderCalendar = (permissions, state = data) => renderToStaticMarkup(React.createElement(PermissionContext.Provider,
+    { value: { workspace, displayPermissions: permissions, loading: false } }, React.createElement(CalendarWorkspace, { data: state })));
+  const manager = renderCalendar(["calendar.manage_events", "time_off.view_store"]);
+  assert.match(manager, /Other employee/);
+  assert.doesNotMatch(manager, /Add event/);
+  assert.match(manager, /Another employee/);
+  assert.match(manager, /calendar-event-heading/);
+  assert.match(manager, /background-color:#6366F1/);
+  assert.match(renderCalendar(["calendar.manage_events"], { ...data, events: [] }), /Add event/);
+  assert.match(manager, /Store meeting/);
+  assert.match(manager, /month=2026-11/);
+  const employee = renderCalendar([]);
+  assert.match(employee, /Store meeting/);
+  assert.match(employee, /Request day off/);
+  assert.doesNotMatch(employee, /Other employee|Another employee|Add event/);
+  assert.doesNotMatch(renderCalendar(["calendar.manage_events", "time_off.view_store"],
+    { ...data, canManageEvents: false, canViewStore: false }), /Other employee|Add event/);
+});
 
 function render(displayPermissions, previewRoleId = null) {
   const context = {
@@ -102,13 +181,13 @@ test("assigned task tabs respect permissions and hide completed work by default"
   const task = { id: 1, instanceId: 1, name: "Open task", description: "", priority: 1, dueAt: "2099-01-01T00:00:00Z",
     status: 1, assignedBy: "Manager", assignedById: 1, requiresPhoto: false, approvalRequired: false,
     applausePoints: 0, crewCredits: 0, teamId: null, assigneeName: "Alex", userId: 2, participantIds: [2],
-    teamRecipients: [], isMine: true, myStatus: 1, inScope: true, availableAt: "2026-01-01T00:00:00Z", createdAt: "2026-01-01T00:00:00Z", completedBy: null, history: [], checklist: [] };
+    teamRecipients: [], isMine: true, myStatus: 1, inScope: true, availableAt: "2026-01-01T00:00:00Z", createdAt: "2026-01-01T00:00:00Z", completedBy: null, history: [], checklist: [], deadlineHistory: [] };
   const data = { actorId: 1, storeId: 11, timezone: "America/Chicago", generatedAt: new Date("2026-12-01T00:00:00Z").getTime(), permissions,
     assignments: [task, { ...task, id: 2, instanceId: 2, name: "Finished task", status: 5, myStatus: 5 },
       { ...task, id: 3, instanceId: 3, name: "Exempt team task", teamId: 9, status: 1, myStatus: 6 }],
     people: [], teams: [], directReports: [], reports: [], recurrences: [] };
-  const renderTasks = (displayPermissions) => renderToStaticMarkup(React.createElement(PermissionContext.Provider,
-    { value: { workspace, displayPermissions, loading: false } }, React.createElement(AssignedTaskWorkspaceView, { data })));
+  const renderTasks = (displayPermissions, props = {}, currentWorkspace = workspace) => renderToStaticMarkup(React.createElement(PermissionContext.Provider,
+    { value: { workspace: currentWorkspace, displayPermissions, loading: false } }, React.createElement(AssignedTaskWorkspaceView, { data, ...props })));
   const authorized = renderTasks(permissions);
   assert.match(authorized, /My Tasks/);
   assert.match(authorized, /To Do/);
@@ -122,6 +201,13 @@ test("assigned task tabs respect permissions and hide completed work by default"
   assert.doesNotMatch(authorized, /Finished task|Exempt team task/);
   const preview = renderTasks(["tasks.view", "tasks.submit"]);
   assert.doesNotMatch(preview, /My Crew|Task Management|Create task/);
+  assert.match(renderTasks(permissions, { initialView: "crew" }), /aria-selected="true">My Crew/);
+  assert.doesNotMatch(renderTasks(["tasks.view"], { initialView: "crew" }), /aria-selected="true">My Crew/);
+  assert.match(renderTasks(permissions, { initialCreate: true }), /DAILY RHYTHM/);
+  assert.match(renderTasks(permissions, { initialAssignment: 1 }), /assigned-detail/);
+  assert.doesNotMatch(renderTasks(permissions, { initialAssignment: 999 }), /assigned-detail/);
+  assert.doesNotMatch(renderTasks(permissions, { initialAssignment: 1 },
+    { ...workspace, current: { ...workspace.current, store: { id: 12 } } }), /Open task/);
 });
 
 test("crew notifications count only actionable individual assignments for direct reports", () => {
