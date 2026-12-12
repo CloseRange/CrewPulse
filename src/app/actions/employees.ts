@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getWorkspaceContext } from "@/lib/authorization";
 import { createCrewPulseClient } from "@/lib/cp-db";
+import { canUseFeature } from "@/lib/feature-access";
 
 const id = z.number().int().safe().positive();
 const name = z.string().trim().min(1).max(100);
@@ -29,6 +30,7 @@ export async function manageEmployee(input: unknown): Promise<{ error?: string; 
   if (!parsed.success) return { error: "Enter valid employee details and selections." };
   const context = await getWorkspaceContext();
   if (!context?.current) return { error: "You must have an active store membership." };
+  if (!await canUseFeature(context, "employees")) return { error: "Employees are unavailable." };
   const change = parsed.data;
   const isRoleChange = change.operation === "role" || change.operation === "bulk_role";
   const data = {

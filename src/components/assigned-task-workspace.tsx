@@ -79,8 +79,11 @@ export function AssignedTaskWorkspaceView({ data, cleaning, initialAssignment = 
   const initialShowCrew = canInitially("tasks.view_subordinates") || canInitially("tasks.view_all");
   const initialShowManagement = managementPermissions.some(canInitially);
   const [tab, setTab] = useState<"mine" | "crew" | "manage">(
-    initialView === "crew" && initialShowCrew ? "crew" : ["manage", "missed", "issues"].includes(initialView ?? "") && initialShowManagement ? "manage" : "mine");
-  const [managementView, setManagementView] = useState<"tasks" | "missed" | "cleaning">(initialView === "missed" && initialShowManagement ? "missed" : "tasks");
+    initialView === "crew" && initialShowCrew ? "crew" : ["manage", "missed", "issues", "cleaning"].includes(initialView ?? "") && initialShowManagement ? "manage" : "mine");
+  const [managementView, setManagementView] = useState<"tasks" | "missed" | "cleaning">(
+    initialView === "missed" && initialShowManagement ? "missed" :
+      initialView === "cleaning" && canInitially("tasks.create") && canInitially("tasks.assign") &&
+        canInitially("tasks.assign_store") ? "cleaning" : "tasks");
   const [history, setHistory] = useState<"todo" | "upcoming" | "submitted" | "history">("todo");
   const [search, setSearch] = useState("");
   const [managementStatus, setManagementStatus] = useState(initialView === "issues" && initialShowManagement ? "all" : "active");

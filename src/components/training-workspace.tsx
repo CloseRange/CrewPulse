@@ -67,8 +67,8 @@ export function TrainingCompletion({ name, completion }: { name: string; complet
   </div>;
 }
 
-export function TrainingWorkspaceView({ data, initialAssignment = null, initialView }: {
-  data: TrainingWorkspace; initialAssignment?: number | null; initialView?: string;
+export function TrainingWorkspaceView({ data, initialAssignment = null, initialView, employeesAvailable }: {
+  data: TrainingWorkspace; initialAssignment?: number | null; initialView?: string; employeesAvailable: boolean;
 }) {
   const router = useRouter();
   const { workspace, displayPermissions, loading } = usePermissions();
@@ -240,7 +240,10 @@ export function TrainingWorkspaceView({ data, initialAssignment = null, initialV
           </article>)}</div>
         {!data.definitions.length && <p className="training-empty">No training definitions in this store.</p>}
       </section>}
-      {managementTab === "groups" && <TrainingGroupsView data={data} />}
+      {managementTab === "groups" && <TrainingGroupsView data={data}
+        employeesAvailable={employeesAvailable && !loading && workspace.user.id === data.actorId &&
+          workspace.current?.store.id === data.storeId && hasPermission(workspace.current.permissions, "employees.view") &&
+          hasPermission(displayPermissions, "employees.view")} />}
       {managementTab === "rollouts" && <section className="training-section"><div className="training-section-title"><div><h2>Rollouts</h2><p>Progress is limited to employees in your current authorized scope.</p></div></div>
         <label className="training-filter">Status <select value={rolloutFilter} onChange={(event) => setRolloutFilter(event.target.value as typeof rolloutFilter)}>
           <option value="active">Active</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></label>

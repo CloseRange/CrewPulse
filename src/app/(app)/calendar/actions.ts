@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getWorkspaceContext } from "@/lib/authorization";
 import { createCrewPulseClient } from "@/lib/cp-db";
 import { teamIcons } from "@/lib/team-icons";
+import { canUseFeature } from "@/lib/feature-access";
 
 const id = z.number().int().safe().positive();
 const input = z.discriminatedUnion("operation", [
@@ -18,6 +19,7 @@ export async function calendarAction(value: unknown): Promise<{ error?: string; 
   if (!parsed.success) return { error: "Enter valid event details." };
   const workspace = await getWorkspaceContext();
   if (!workspace?.current) return { error: "Sign in with an active store membership." };
+  if (!await canUseFeature(workspace, "events")) return { error: "Events are unavailable." };
   const common = { p_actor: workspace.user.id, p_store: workspace.current.store.id };
   const change = parsed.data;
   const db = createCrewPulseClient();

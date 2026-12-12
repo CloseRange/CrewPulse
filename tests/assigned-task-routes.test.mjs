@@ -19,13 +19,14 @@ require.extensions[".ts"] = (module, filename) => {
 let state;
 function reset() {
   state = { allowed: true, upload: [], removed: [], download: [], submitError: null, submitThrows: false,
-    taskData: { assignments: [] }, photoPaths: [], stepRow: null, revalidated: [], rpcCalls: [] };
+    taskData: { assignments: [] }, photoPaths: [], stepRow: null, revalidated: [], rpcCalls: [], features: true };
 }
 const originalLoad = Module._load;
 Module._load = function (request, parent, isMain) {
   if (request === "server-only") return {};
   if (request === "next/cache") return { revalidatePath: (...args) => state.revalidated.push(args) };
   if (request === "@/lib/authorization") return { getWorkspaceContext: async () => ({ user: { id: 3 }, current: { store: { id: 11 } } }) };
+  if (request === "@/lib/feature-access") return { canUseFeature: async () => state.features };
   if (request === "@/lib/assigned-tasks") return { getAssignedTaskWorkspace: async () => state.taskData };
   if (request === "@/lib/cp-db") return { createCrewPulseClient: () => ({
     rpc: async (name, args) => {
@@ -57,6 +58,14 @@ function requestWithPhoto(bytes = [0xff, 0xd8, 0xff], origin = "http://localhost
   form.set("photo", new File([new Uint8Array(bytes)], "photo.jpg", { type: "image/jpeg" }));
   return new NextRequest("http://localhost:3000/api/assigned-tasks/submit", { method: "POST", headers: { origin }, body: form });
 }
+
+test("disabled task and approval features reject direct API access", async () => {
+  reset();
+  state.features = false;
+  assert.equal((await POST(requestWithPhoto())).status, 403);
+  assert.equal((await GET(new Request("http://localhost"), { params: Promise.resolve({ submissionId: "1", index: "0" }) })).status, 404);
+  assert.equal(state.rpcCalls.length, 0);
+});
 
 test("photo uploads require current authorization and reject invalid images and origins", async () => {
   reset();

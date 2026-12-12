@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getWorkspaceContext } from "@/lib/authorization";
 import { createCrewPulseClient } from "@/lib/cp-db";
+import { canUseFeature } from "@/lib/feature-access";
 
 const maxPhoto = 5 * 1024 * 1024;
 const maxBody = maxPhoto + 128 * 1024;
@@ -23,6 +24,7 @@ export async function POST(request: NextRequest) {
   }
   const workspace = await getWorkspaceContext();
   if (!workspace?.current) return NextResponse.json({ error: "Sign in with an active store membership." }, { status: 401 });
+  if (!await canUseFeature(workspace, "tasks")) return NextResponse.json({ error: "Tasks are unavailable." }, { status: 403 });
   if (!request.body) return NextResponse.json({ error: "Provide task submission details." }, { status: 400 });
   const reader = request.body.getReader();
   const chunks: Uint8Array<ArrayBuffer>[] = [];

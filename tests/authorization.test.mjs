@@ -23,6 +23,7 @@ let rpcCalls;
 let rpcError;
 let poolResult;
 let revalidations;
+let featureSettings;
 
 function reset() {
   session = { userId: 1 };
@@ -31,6 +32,9 @@ function reset() {
   rpcError = null;
   poolResult = undefined;
   revalidations = [];
+  featureSettings = { features: Object.fromEntries(["overview", "tasks", "approvals", "employees", "teams", "training",
+    "time_off", "events", "communication", "recognition", "reports", "achievements", "rewards_shop", "settings"]
+    .map((key) => [key, "enabled"])), preferences: { theme: "system", defaultStoreId: null } };
   data = {
     cp_user: [
       { id: 1, username: "manager", first_name: "M", last_name: "One", profile_picture: 0, status: 1, is_global_admin: true },
@@ -103,9 +107,11 @@ Module._load = function (request, parent, isMain) {
     get: () => selectedStore ? { value: selectedStore } : undefined,
     set: (_name, value) => { selectedStore = value; },
   }) };
-  if (request === "next/navigation") return { redirect: (url) => { throw new Error(`redirect:${url}`); } };
+  if (request === "next/navigation") return { redirect: (url) => { throw new Error(`redirect:${url}`); },
+    notFound: () => { throw new Error("not-found"); } };
   if (request === "next/cache") return { revalidatePath: (path, type) => { revalidations.push([path, type]); } };
   if (request === "@/lib/session") return { getSession: async () => session, selectedStoreCookie: "crewpulse_store" };
+  if (request === "@/lib/v1-settings") return { getV1Settings: async () => featureSettings };
   if (request === "@/lib/cp-db") return {
     createCrewPulseClient: () => ({
       from: (table) => new Query(table),
@@ -146,6 +152,45 @@ const { timeOffAction } = require("../src/app/(app)/time-off/actions.ts");
 const { calendarAction } = require("../src/app/(app)/calendar/actions.ts");
 const { getCleaningPool } = require("../src/lib/cleaning-pool.ts");
 const { assignedTaskAction } = require("../src/app/actions/assigned-tasks.ts");
+const { settingsAction } = require("../src/app/actions/settings.ts");
+
+test("settings mutations use the authenticated actor and store, not submitted identifiers", async () => {
+  reset();
+  selectedStore = "12";
+  assert.equal((await settingsAction({ operation: "feature", key: "tasks", state: "hidden", actor: 99, store: 99 })).success, "Settings saved.");
+  assert.deepEqual(rpcCalls.at(-1), { name: "cp_v1_feature_change_checked",
+    args: { p_actor: 1, p_store: 12, p_key: "tasks", p_state: "hidden" } });
+  assert.ok(revalidations.some(([path, kind]) => path === "/" && kind === "layout"));
+  const before = rpcCalls.length;
+  assert.match((await settingsAction({ operation: "feature", key: "bogus", state: "hidden" })).error, /valid/);
+  assert.equal(rpcCalls.length, before);
+  session = null;
+  assert.match((await settingsAction({ operation: "theme", theme: "dark" })).error, /Sign in/);
+});
+
+test("disabled features reject direct pages and mutations while enabled workflows remain available", async () => {
+  reset();
+  featureSettings.features.tasks = "hidden";
+  featureSettings.features.training = "coming_soon";
+  featureSettings.features.time_off = "admin_preview";
+  await assert.rejects(requirePageAccess("/tasks"), /not-found/);
+  assert.match((await assignedTaskAction({ operation: "start", assignmentId: 7 })).error, /unavailable/);
+  assert.match((await trainingAction({ operation: "confirm", ids: [7] })).error, /unavailable/);
+  assert.match((await timeOffAction({ operation: "delete", requestId: 7 })).error, /unavailable/);
+  assert.equal((await calendarAction({ operation: "delete", eventId: 7 })).success, "Calendar updated.");
+  assert.equal(rpcCalls.filter((call) => call.name === "cp_assigned_task_start_checked").length, 0);
+});
+
+test("preferred store is used only when active and no explicit store is selected", async () => {
+  reset();
+  featureSettings.preferences.defaultStoreId = 12;
+  assert.equal((await auth.getWorkspaceContext()).current.store.id, 12);
+  selectedStore = "11";
+  assert.equal((await auth.getWorkspaceContext()).current.store.id, 11);
+  selectedStore = undefined;
+  data.cp_store_user.find((member) => member.user_id === 1 && member.store_id === 12).is_active = false;
+  assert.equal((await auth.getWorkspaceContext()).current.store.id, 11);
+});
 
 test("time-off actions derive actor and selected store from the session", async () => {
   reset();

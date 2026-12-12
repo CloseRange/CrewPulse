@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getAssignedTaskWorkspace } from "@/lib/assigned-tasks";
 import { getWorkspaceContext } from "@/lib/authorization";
 import { createCrewPulseClient } from "@/lib/cp-db";
+import { canUseFeature } from "@/lib/feature-access";
 
 export async function GET(_request: Request, { params }: { params: Promise<{ submissionId: string; index: string }> }) {
   const parsed = z.object({
@@ -12,6 +13,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ sub
   if (!parsed.success) return new NextResponse(null, { status: 404 });
   const workspace = await getWorkspaceContext();
   if (!workspace?.current) return new NextResponse(null, { status: 401 });
+  if (!await canUseFeature(workspace, "tasks") && !await canUseFeature(workspace, "approvals")) return new NextResponse(null, { status: 404 });
   const tasks = await getAssignedTaskWorkspace(workspace);
   const assignment = tasks.assignments.find((item) => item.history.some((entry) => entry.id === parsed.data.submissionId));
   const submission = assignment?.history.find((entry) => entry.id === parsed.data.submissionId);

@@ -16,7 +16,7 @@ type Group = TrainingWorkspace["trainingGroups"][number];
 type Definition = TrainingWorkspace["definitions"][number];
 type Editor = { id: number | null; name: string; description: string; icon: string; color: string; active: boolean; trainingIds: number[] };
 
-export function TrainingGroupsView({ data }: { data: TrainingWorkspace }) {
+export function TrainingGroupsView({ data, employeesAvailable }: { data: TrainingWorkspace; employeesAvailable: boolean }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const { confirm, confirmationDialog } = useConfirmation();
@@ -66,6 +66,7 @@ export function TrainingGroupsView({ data }: { data: TrainingWorkspace }) {
     {message && !editor && <p className={message.error ? "training-error" : "training-toast"} role={message.error ? "alert" : "status"}>{message.text}</p>}
     <div className="training-section-title"><div><h2>Training Groups</h2><p>Collections of reusable training.</p></div>
       <button type="button" className="button-primary" onClick={() => edit()}>Create group</button></div>
+    {!employeesAvailable && <p className="training-empty">Assigning groups requires access to Employees.</p>}
     <div className="training-list">{data.trainingGroups.map((group) => <article className="training-card" key={group.id}>
       <div className="training-card-header"><span className="training-group-icon" style={{ color: getTeamColor(group.color), backgroundColor: `${getTeamColor(group.color)}1a` }}>{createElement(getTeamIcon(group.icon), { size: 20, "aria-hidden": true })}</span>
         <div className="training-group-title"><h3>{group.name}</h3><p>{group.description || "No description."}</p>
@@ -74,7 +75,7 @@ export function TrainingGroupsView({ data }: { data: TrainingWorkspace }) {
           <button type="button" onClick={() => setViewing(group)}>View</button>
           <button type="button" onClick={() => edit(group)}>Edit</button>
           <button type="button" onClick={() => edit(group, true)}>Duplicate</button>
-          {group.active && <button type="button" onClick={() => { setEmployeeSearch(""); setAssigning(group); }}>Assign to employee</button>}
+          {group.active && employeesAvailable && <button type="button" onClick={() => { setEmployeeSearch(""); setAssigning(group); }}>Assign to employee</button>}
           <button type="button" disabled={pending} onClick={() => void archive(group)}>{group.active ? "Archive" : "Reactivate"}</button>
         </div></details></div>
     </article>)}</div>
@@ -122,8 +123,8 @@ export function TrainingGroupsView({ data }: { data: TrainingWorkspace }) {
     <TeamDialog open={viewing !== null} title={viewing?.name ?? "Training group"} onClose={() => setViewing(null)}>
       {viewing && <div><p>{viewing.description}</p><ol>{viewing.trainingIds.map((id) => <li key={id}>{definitions.get(id)?.name ?? "Unavailable training"}</li>)}</ol></div>}
     </TeamDialog>
-    <TeamDialog open={assigning !== null} title="Choose an employee" onClose={() => setAssigning(null)}>
-      {assigning && <div className="training-form training-dialog"><label>Search employees<input value={employeeSearch} onChange={(event) => setEmployeeSearch(event.target.value)} /></label>
+    <TeamDialog open={assigning !== null && employeesAvailable} title="Choose an employee" onClose={() => setAssigning(null)}>
+      {assigning && employeesAvailable && <div className="training-form training-dialog"><label>Search employees<input value={employeeSearch} onChange={(event) => setEmployeeSearch(event.target.value)} /></label>
         <div className="training-targets">{data.candidates.filter((person) => person.name.toLowerCase().includes(employeeSearch.trim().toLowerCase())).map((person) =>
           <Link className="training-exclusion-row" key={person.id} href={`/employees/${person.id}?trainingGroup=${assigning.id}#training`}>
             <span className="training-avatar training-avatar-small">{person.name.slice(0, 1)}</span><span>{person.name}</span><RoleBadge name={person.roleName} /></Link>)}</div>

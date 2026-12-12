@@ -5,10 +5,12 @@ import { requireWorkspace } from "@/lib/authorization";
 import { hasPermission } from "@/lib/permissions";
 import { getTeamDirectory } from "@/lib/teams";
 import { getProfileTraining } from "@/lib/profile-training";
+import { canUseFeature, requireFeature } from "@/lib/feature-access";
 import "./employee-profile.css";
 
 export default async function EmployeeProfilePage({ params }: PageProps<"/employees/[membershipId]">) {
   const workspace = await requireWorkspace();
+  await requireFeature(workspace, "employees");
   const { membershipId } = await params;
   if (!/^[1-9]\d*$/.test(membershipId) || !Number.isSafeInteger(Number(membershipId))) notFound();
   const canViewEmployees = hasPermission(workspace.current?.permissions ?? [], "employees.view");
@@ -18,8 +20,8 @@ export default async function EmployeeProfilePage({ params }: PageProps<"/employ
   if (!employee) notFound();
   const [memberships, teamDirectory, training] = await Promise.all([
     getEmployeeMemberships(workspace, employee, directory),
-    hasPermission(workspace.current.permissions, "teams.view") ? getTeamDirectory(workspace) : null,
-    getProfileTraining(workspace, employee, directory),
+    hasPermission(workspace.current.permissions, "teams.view") && await canUseFeature(workspace, "teams") ? getTeamDirectory(workspace) : null,
+    await canUseFeature(workspace, "training") ? getProfileTraining(workspace, employee, directory) : null,
   ]);
   const teams = teamDirectory?.teams.map((team) => ({
     id: team.id, name: team.name, icon: team.icon, color: team.color, isActive: team.isActive,

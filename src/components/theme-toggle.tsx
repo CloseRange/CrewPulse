@@ -1,14 +1,25 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Monitor, Moon, Sun } from "lucide-react";
+import { settingsAction } from "@/app/actions/settings";
 
-type ThemeMode = "system" | "light" | "dark";
+export type ThemeMode = "system" | "light" | "dark";
 const modes: ThemeMode[] = ["system", "light", "dark"];
 
 function getThemeSnapshot(): ThemeMode {
   const savedMode = localStorage.getItem("crewpulse-theme");
   return modes.includes(savedMode as ThemeMode) ? (savedMode as ThemeMode) : "system";
+}
+
+export function useThemeMode() {
+  return useSyncExternalStore(subscribeToTheme, getThemeSnapshot, (): ThemeMode => "system");
+}
+
+export function setThemeMode(mode: ThemeMode) {
+  localStorage.setItem("crewpulse-theme", mode);
+  applyTheme(mode);
+  window.dispatchEvent(new Event("crewpulse-theme-change"));
 }
 
 function subscribeToTheme(callback: () => void) {
@@ -26,28 +37,43 @@ function applyTheme(mode: ThemeMode) {
 }
 
 export function ThemeToggle() {
-  const mode = useSyncExternalStore(subscribeToTheme, getThemeSnapshot, (): ThemeMode => "system");
+  const mode = useThemeMode();
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
 
   useEffect(() => {
     applyTheme(mode);
   }, [mode]);
 
-  function cycleTheme() {
+  async function cycleTheme() {
     const nextMode = modes[(modes.indexOf(mode) + 1) % modes.length];
-    localStorage.setItem("crewpulse-theme", nextMode);
-    window.dispatchEvent(new Event("crewpulse-theme-change"));
+    setThemeMode(nextMode);
+    setPending(true); setError("");
+    try {
+      const result = await settingsAction({ operation: "theme", theme: nextMode });
+      if (result.error) { setThemeMode(mode); setError(result.error); }
+    } catch (failure) {
+      console.error("Unable to save theme:", failure);
+      setThemeMode(mode); setError("Unable to save your theme.");
+    } finally { setPending(false); }
   }
 
   const Icon = mode === "dark" ? Moon : mode === "light" ? Sun : Monitor;
   return (
-    <button
+    <span><button
       aria-label={`Theme: ${mode}. Select next theme.`}
       className="icon-button theme-toggle"
-      onClick={cycleTheme}
+      onClick={() => void cycleTheme()}
+      disabled={pending}
       title={`Theme: ${mode}`}
       type="button"
     >
       <Icon aria-hidden="true" size={18} />
-    </button>
+    </button>{error && <span role="alert">{error}</span>}</span>
   );
+}
+
+export function ThemeSync({ actorId, mode }: { actorId: number; mode: ThemeMode }) {
+  useEffect(() => { setThemeMode(mode); }, [actorId, mode]);
+  return null;
 }

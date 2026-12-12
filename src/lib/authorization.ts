@@ -8,6 +8,7 @@ import { createCrewPulseClient, readPages } from "@/lib/cp-db";
 import { isPermissionKey, type PermissionKey } from "@/lib/permission-keys";
 import { hasPermission, meetsRequirement, subordinateIds, type PermissionRequirement } from "@/lib/permissions";
 import { getSession, selectedStoreCookie } from "@/lib/session";
+import { getV1Settings } from "@/lib/v1-settings";
 
 const id = z.number().int().safe().positive();
 const accountSchema = z.object({
@@ -78,9 +79,10 @@ export async function getWorkspaceContext(): Promise<WorkspaceContext | null> {
     return { store, role, leader: leaders.find((value) => value.id === member.leader_id) ?? null, isPrimary: member.is_primary === true, permissions: keys };
   });
   const requestedStore = (await cookies()).get(selectedStoreCookie)?.value;
-  const current = available.find((member) => String(member.store.id) === requestedStore)
-    ?? available.find((member) => member.isPrimary)
-    ?? available[0];
+  const selected = available.find((member) => String(member.store.id) === requestedStore);
+  const fallback = available.find((member) => member.isPrimary) ?? available[0];
+  const preferred = selected ? null : (await getV1Settings(user.id, fallback.store.id)).preferences.defaultStoreId;
+  const current = selected ?? available.find((member) => member.store.id === preferred) ?? fallback;
   return { user, memberships: available, current };
 }
 

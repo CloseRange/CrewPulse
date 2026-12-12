@@ -15,6 +15,7 @@ import { getTrainingNotifications, getTrainingWorkspace } from "@/lib/training";
 import { getTeamDirectory } from "@/lib/teams";
 import { teamStatistics, pointsLabel } from "@/lib/team-statistics";
 import { getTeamColor, getTeamIcon } from "@/lib/team-appearance";
+import { canUseFeature } from "@/lib/feature-access";
 import "@/components/dashboard.css";
 import "@/components/assigned-tasks.css";
 
@@ -28,8 +29,11 @@ export default async function DashboardPage() {
   const workspace = await requireWorkspace();
   const current = workspace.current;
   if (!current) return <p>Your account has no active store memberships. Ask an administrator to add you to a store.</p>;
-  const canTasks = current.permissions.includes("tasks.view");
-  const canApprovals = current.permissions.includes("tasks.verify") || current.permissions.includes("tasks.verify_all");
+  const [tasksEnabled, approvalsEnabled, trainingEnabled, eventsEnabled, timeOffEnabled, teamsEnabled, employeesEnabled] =
+    await Promise.all((["tasks", "approvals", "training", "events", "time_off", "teams", "employees"] as const)
+      .map((key) => canUseFeature(workspace, key)));
+  const canTasks = tasksEnabled && current.permissions.includes("tasks.view");
+  const canApprovals = approvalsEnabled && (current.permissions.includes("tasks.verify") || current.permissions.includes("tasks.verify_all"));
   const directory = getEmployeeDirectory(workspace);
   const results = await Promise.allSettled([
     getDashboardIdentity(workspace),
@@ -38,11 +42,11 @@ export default async function DashboardPage() {
       return getAssignedTaskNotifications(workspace);
     }) : Promise.resolve(null),
     canTasks ? getAssignedTaskWorkspace(workspace, directory) : Promise.resolve(null),
-    getTrainingNotifications(workspace),
-    getTrainingWorkspace(workspace, directory),
-    getUpcomingEvents(workspace),
-    getTimeOff(workspace),
-    current.permissions.includes("teams.view") ? getTeamDirectory(workspace, directory) : Promise.resolve(null),
+    trainingEnabled ? getTrainingNotifications(workspace) : Promise.resolve(null),
+    trainingEnabled ? getTrainingWorkspace(workspace, directory) : Promise.resolve(null),
+    eventsEnabled ? getUpcomingEvents(workspace) : Promise.resolve(null),
+    timeOffEnabled ? getTimeOff(workspace) : Promise.resolve(null),
+    teamsEnabled && current.permissions.includes("teams.view") ? getTeamDirectory(workspace, directory) : Promise.resolve(null),
   ] as const);
   const identity = value(results[0], "identity");
   const counts = value(results[1], "task counts");
@@ -122,8 +126,8 @@ export default async function DashboardPage() {
     </div></header>
     <section className="dashboard-stats" aria-label="Your responsibilities">
       {canTasks && <Link href="/tasks" className="dashboard-stat"><span>Personal tasks</span><strong>{counts?.myCount ?? "—"}</strong></Link>}
-      <Link href="/training" className="dashboard-stat"><span>Training to confirm</span><strong>{training ? confirmation.length : "—"}</strong></Link>
-      <Link href="/training?view=crew" className="dashboard-stat"><span>Training to conduct</span><strong>{notices?.crew ?? "—"}</strong></Link>
+      {trainingEnabled && <Link href="/training" className="dashboard-stat"><span>Training to confirm</span><strong>{training ? confirmation.length : "—"}</strong></Link>}
+      {trainingEnabled && <Link href="/training?view=crew" className="dashboard-stat"><span>Training to conduct</span><strong>{notices?.crew ?? "—"}</strong></Link>}
       {canApprovals && <Link href="/approvals" className="dashboard-stat"><span>Approvals to review</span><strong>{counts?.approvalCount ?? "—"}</strong></Link>}
     </section>
     {(results[1].status === "rejected" || results[3].status === "rejected" || results[4].status === "rejected") &&
@@ -134,7 +138,7 @@ export default async function DashboardPage() {
           {results[2].status === "rejected" || results[4].status === "rejected" ? <p className="dashboard-error">Some responsibilities could not be loaded.</p> : null}
           {upNext.map((item) => <Link className="dashboard-row" href={item.href} key={item.id}><div><strong>{item.icon === "task" ? <ClipboardCheck size={16} /> : <GraduationCap size={16} />} {item.name}</strong><small>{item.kind} · {item.status}</small></div>
             {item.due && identity && <TaskCountdown target={item.due} timezone={identity.timezone} />}</Link>)}
-          {!upNext.length && results[2].status === "fulfilled" && training && <p className="dashboard-muted">You&apos;re all caught up.</p>}
+          {!upNext.length && results[2].status === "fulfilled" && (!trainingEnabled || training) && <p className="dashboard-muted">You&apos;re all caught up.</p>}
         </section>
         {bonus.length > 0 && <section className="dashboard-panel"><div className="dashboard-panel-heading"><h2>Bonus opportunities</h2><Link href="/tasks">View tasks</Link></div>
           {bonus.map((task) => <Link className="dashboard-row" href={`/tasks?assignment=${task.id}`} key={task.id}><div><strong>{task.name}</strong>
@@ -211,22 +215,22 @@ export default async function DashboardPage() {
           })}
         </section>}
         {results[7].status === "rejected" && <p className="dashboard-error">Team information could not be loaded.</p>}
-        <section className="dashboard-panel"><div className="dashboard-panel-heading"><h2>Upcoming</h2><Link href="/calendar">Calendar</Link></div>
-          {!events && <p className="dashboard-error">Upcoming events could not be loaded. Check the dashboard migration.</p>}
-          {!timeOff && <p className="dashboard-error">Time-off requests could not be loaded.</p>}
+        {(eventsEnabled || timeOffEnabled) && <section className="dashboard-panel"><div className="dashboard-panel-heading"><h2>Upcoming</h2>{eventsEnabled && <Link href="/calendar">Calendar</Link>}</div>
+          {eventsEnabled && !events && <p className="dashboard-error">Upcoming events could not be loaded. Check the dashboard migration.</p>}
+          {timeOffEnabled && !timeOff && <p className="dashboard-error">Time-off requests could not be loaded.</p>}
           {upcoming.map((item) => <Link href={item.href} className="dashboard-row" key={item.id}><div><strong>{item.title}</strong><small>{item.kind}</small></div>
             <span>{new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${item.date}T12:00:00Z`))}</span></Link>)}
-          {!upcoming.length && events && timeOff && <p className="dashboard-muted">No upcoming requests or events.</p>}
-        </section>
+          {!upcoming.length && (!eventsEnabled || events) && (!timeOffEnabled || timeOff) && <p className="dashboard-muted">No upcoming requests or events.</p>}
+        </section>}
         <section className="dashboard-panel"><div className="dashboard-panel-heading"><h2>Quick actions</h2></div>
-          <div className="dashboard-shortcuts"><Link className="button-outline" href="/time-off?create=1">Request time off</Link>
+          <div className="dashboard-shortcuts">{timeOffEnabled && <Link className="button-outline" href="/time-off?create=1">Request time off</Link>}
             {canApprovals && <Link className="button-outline" href="/approvals">Review approvals</Link>}
             {canTasks && current.permissions.includes("tasks.create") && current.permissions.includes("tasks.assign") &&
               <Link className="button-outline" href="/tasks?create=1">Create task</Link>}
             {timeOff?.canViewStore && <Link className="button-outline" href="/time-off?view=store">Review requests</Link>}
-            {current.permissions.includes("employees.create") && current.permissions.includes("employees.view") &&
+            {employeesEnabled && current.permissions.includes("employees.create") && current.permissions.includes("employees.view") &&
               <Link className="button-outline" href="/employees">Employees</Link>}
-            {current.permissions.includes("calendar.manage_events") && <Link className="button-outline" href="/calendar?create=1">Manage events</Link>}
+            {eventsEnabled && current.permissions.includes("calendar.manage_events") && <Link className="button-outline" href="/calendar?create=1">Manage events</Link>}
           </div>
         </section>
       </div>

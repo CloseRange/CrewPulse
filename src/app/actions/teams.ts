@@ -1,10 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { cookies } from "next/headers";
 import { z } from "zod";
-import { createCrewPulseClient, readPages } from "@/lib/cp-db";
-import { getSession, selectedStoreCookie } from "@/lib/session";
+import { createCrewPulseClient } from "@/lib/cp-db";
+import { getWorkspaceContext } from "@/lib/authorization";
+import { canUseFeature } from "@/lib/feature-access";
 
 const id = z.number().int().safe().positive();
 const details = {
@@ -27,25 +27,18 @@ const inputSchema = z.discriminatedUnion("operation", [
 export async function manageTeam(input: unknown): Promise<{ error?: string; success?: string; teamId?: number }> {
   const parsed = inputSchema.safeParse(input);
   if (!parsed.success) return { error: "Enter valid team details and distinct member selections." };
-  const session = await getSession();
-  if (!session) return { error: "Sign in to manage teams." };
+  const workspace = await getWorkspaceContext();
+  if (!workspace?.current) return { error: "Sign in with an active store membership." };
+  if (!await canUseFeature(workspace, "teams")) return { error: "Teams are unavailable." };
   const db = createCrewPulseClient();
-  const memberships = await readPages(z.object({ store_id: id, is_primary: z.boolean().nullable() }).array(),
-    (start, end) => db.from("cp_store_user").select("store_id,is_primary")
-      .eq("user_id", session.userId).eq("is_active", true).order("store_id").range(start, end),
-    "store memberships");
-  const selected = (await cookies()).get(selectedStoreCookie)?.value;
-  const store = memberships.find((membership) => String(membership.store_id) === selected)
-    ?? memberships.find((membership) => membership.is_primary) ?? memberships[0];
-  if (!store) return { error: "You must have an active store membership." };
   const change = parsed.data;
   const { data: result, error } = change.operation === "reactivate"
     ? await db.rpc("cp_reactivate_team_checked", {
-      p_actor_id: session.userId, p_store_id: store.store_id, p_team_id: change.teamId,
+      p_actor_id: workspace.user.id, p_store_id: workspace.current.store.id, p_team_id: change.teamId,
     })
     : await db.rpc("cp_manage_team_checked", {
-    p_actor_id: session.userId,
-    p_store_id: store.store_id,
+    p_actor_id: workspace.user.id,
+    p_store_id: workspace.current.store.id,
     p_operation: change.operation,
     p_team_id: "teamId" in change ? change.teamId : null,
     p_data: {

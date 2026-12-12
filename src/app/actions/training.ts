@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getWorkspaceContext } from "@/lib/authorization";
 import { createCrewPulseClient } from "@/lib/cp-db";
+import { canUseFeature } from "@/lib/feature-access";
 
 const id = z.number().int().safe().positive();
 const ids = z.array(id).min(1).max(100).refine((items) => new Set(items).size === items.length);
@@ -36,6 +37,7 @@ export async function trainingAction(value: unknown): Promise<{
   if (!parsed.success) return { error: "Enter valid training details and selections." };
   const context = await getWorkspaceContext();
   if (!context?.current) return { error: "Sign in with an active store membership." };
+  if (!await canUseFeature(context, "training")) return { error: "Training is unavailable." };
   const change = parsed.data;
   const db = createCrewPulseClient();
   const common = { p_actor: context.user.id, p_store: context.current.store.id };

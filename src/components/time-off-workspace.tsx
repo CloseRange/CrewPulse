@@ -18,8 +18,8 @@ function date(value: string) {
     .format(new Date(`${value.slice(0, 10)}T12:00:00Z`));
 }
 
-export function TimeOffWorkspace({ data, initialView = "mine", initialCreate = false }: {
-  data: TimeOffData; initialView?: "mine" | "store"; initialCreate?: boolean;
+export function TimeOffWorkspace({ data, initialView = "mine", initialCreate = false, initialSettings = false }: {
+  data: TimeOffData; initialView?: "mine" | "store"; initialCreate?: boolean; initialSettings?: boolean;
 }) {
   const router = useRouter();
   const { displayPermissions, loading } = usePermissions();
@@ -29,7 +29,7 @@ export function TimeOffWorkspace({ data, initialView = "mine", initialCreate = f
   const [view, setView] = useState<"mine" | "store">(
     initialView === "store" && data.canViewStore && displayPermissions.includes("time_off.view_store") ? "store" : "mine");
   const [editing, setEditing] = useState<Request | "new" | null>(initialCreate ? "new" : null);
-  const [settings, setSettings] = useState(false);
+  const [settings, setSettings] = useState(initialSettings && data.canManagePolicy && displayPermissions.includes("time_off.manage_policy"));
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [noticeDays, setNoticeDays] = useState(data.noticeDays);

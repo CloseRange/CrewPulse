@@ -24,6 +24,7 @@ Module._load = function (request, parent, isMain) {
   if (request === "next/link") return function MockLink({ children, ...props }) { return React.createElement("a", props, children); };
   if (request === "next/navigation") return { usePathname: () => "/settings", useRouter: () => ({ refresh() {} }) };
   if (request === "@/app/actions/auth") return { signOut() {} };
+  if (request === "@/app/actions/settings") return { settingsAction() {} };
   if (request === "@/app/actions/workspace") return { selectStore() {} };
   if (request === "@/app/actions/roles") return { manageRole() {}, saveRolePermissions() {} };
   if (request === "@/app/actions/employees") return { manageEmployee() {} };
@@ -34,7 +35,7 @@ Module._load = function (request, parent, isMain) {
   if (request === "@/app/(app)/time-off/actions") return { timeOffAction() {} };
   if (request === "@/app/(app)/calendar/actions") return { calendarAction() {} };
   if (request.endsWith(".css")) return {};
-  if (request === "@/components/theme-toggle") return { ThemeToggle: () => null };
+  if (request === "@/components/theme-toggle") return { ThemeToggle: () => null, ThemeSync: () => null, useThemeMode: () => "system", setThemeMode() {} };
   if (request.startsWith("@/")) {
     const base = path.join(root, request.slice(2));
     const filename = [".ts", ".tsx"].map((extension) => base + extension).find((candidate) => fs.existsSync(candidate));
@@ -55,6 +56,7 @@ const { TeamAppearancePicker } = require("../src/components/team-appearance-pick
 const { TeamMemberPicker } = require("../src/components/team-member-picker.tsx");
 const { teamIcons } = require("../src/lib/team-icons.ts");
 const { TrainingWorkspaceView, TrainingCompletion } = require("../src/components/training-workspace.tsx");
+const { TrainingGroupsView } = require("../src/components/training-groups.tsx");
 const { MyLearning, TrainingGroupRows, TrainingRow, groupTrainingAssignments } = require("../src/components/training-learning.tsx");
 const { AssignedTaskWorkspaceView } = require("../src/components/assigned-task-workspace.tsx");
 const { AssignedTaskDetail, taskHasInspectionIssue } = require("../src/components/assigned-task-detail.tsx");
@@ -62,6 +64,7 @@ const { ChecklistResponseField } = require("../src/components/checklist-response
 const { TimeOffWorkspace } = require("../src/components/time-off-workspace.tsx");
 const { CalendarWorkspace } = require("../src/components/calendar-workspace.tsx");
 const { DashboardGuard } = require("../src/components/dashboard-guard.tsx");
+const { SettingsWorkspace } = require("../src/components/settings-workspace.tsx");
 const { RewardDisplay } = require("../src/components/reward-display.tsx");
 const { CleaningPoolSection } = require("../src/components/cleaning-pool.tsx");
 const { AssignedTaskEditor } = require("../src/components/assigned-task-editor.tsx");
@@ -69,6 +72,9 @@ const { AssignedTaskApprovals } = require("../src/components/assigned-task-appro
 const { formatTaskCountdown } = require("../src/lib/task-countdown.ts");
 const { crewTaskStatistics } = require("../src/lib/assigned-task-notifications.ts");
 const { dashboardBusinessDate, dashboardSharedOperations, dashboardHasInspectionIssue } = require("../src/lib/dashboard-summary.ts");
+const { featureKeys, visibleFeatures, featureAccess } = require("../src/lib/features.ts");
+const enabledFeatures = Object.fromEntries(featureKeys.map((key) => [key, "enabled"]));
+const visibility = visibleFeatures(enabledFeatures, false, false);
 
 const workspace = {
   user: { id: 1, first_name: "Test", last_name: "Manager", username: "manager", is_global_admin: true },
@@ -77,6 +83,41 @@ const workspace = {
 };
 workspace.memberships = [workspace.current];
 const catalog = { permissions: [], roles: [{ id: 23, name: "Crew", rank: 0, permissionIds: [], employeeCount: 0 }] };
+
+test("feature availability hides unfinished navigation and restricts administrator previews", () => {
+  const config = { ...enabledFeatures, communication: "hidden", recognition: "coming_soon", reports: "admin_preview" };
+  assert.equal(featureAccess("admin_preview", false, true), false);
+  assert.equal(featureAccess("admin_preview", true, false), false);
+  assert.equal(featureAccess("admin_preview", true, true), true);
+  const features = visibleFeatures(config, false, false);
+  const context = { workspace, displayPermissions: ["communication.view", "recognition.view", "reports.view"],
+    loading: false, switchStore() {}, error: null };
+  const markup = renderToStaticMarkup(React.createElement(PermissionContext.Provider, { value: context },
+    React.createElement(AppShell, { features, previewOnly: [], theme: null }, null)));
+  assert.doesNotMatch(markup, /href="\/communication"|href="\/recognition"|href="\/reports"/);
+  assert.match(markup, /Recognition/);
+  assert.match(markup, /Coming soon/);
+});
+
+test("settings personal options are visible while store links require actual and displayed permissions", () => {
+  const permissions = ["roles.view", "time_off.manage_policy", "tasks.view", "tasks.create", "tasks.assign", "tasks.assign_store"];
+  const actual = { ...workspace, current: { ...workspace.current, permissions } };
+  const renderSettings = (displayPermissions, state = actual, context = state) => renderToStaticMarkup(
+    React.createElement(PermissionContext.Provider, { value: { workspace: context, displayPermissions, loading: false } },
+      React.createElement(SettingsWorkspace, { workspace: state, visibility, features: null, store: null,
+        preferences: { theme: "system", defaultStoreId: null },
+        application: { name: "CrewPulse", version: "0.1.0", releaseChannel: "Development", releaseNotes: "" } })));
+  const manager = renderSettings(permissions);
+  assert.match(manager, /My Account/);
+  assert.match(manager, /Appearance/);
+  assert.match(manager, /href="\/time-off\?settings=1"/);
+  assert.match(manager, /href="\/tasks\?view=cleaning"/);
+  assert.match(manager, /href="\/settings\/roles"/);
+  assert.doesNotMatch(renderSettings([]), /Time-off policy|Cleaning pool|Roles and Permissions/);
+  assert.doesNotMatch(renderSettings(permissions, { ...actual, current: { ...actual.current, permissions: [] } }),
+    /Time-off policy|Cleaning pool|Roles and Permissions/);
+  assert.doesNotMatch(renderSettings(permissions, actual, { ...actual, current: { ...actual.current, store: { id: 12 } } }), /My Account/);
+});
 
 test("dashboard hides stale store data and role-preview data", () => {
   const renderGuard = (currentWorkspace, loading, previewRoleId) => renderToStaticMarkup(React.createElement(PermissionContext.Provider,
@@ -157,7 +198,7 @@ function render(displayPermissions, previewRoleId = null) {
     setPreviewRoleId() {}, switchStore() {}, loading: false, error: null,
   };
   return renderToStaticMarkup(React.createElement(PermissionContext.Provider, { value: context },
-    React.createElement(AppShell, null,
+    React.createElement(AppShell, { features: visibility, previewOnly: [], theme: null },
       React.createElement(PermissionGuard, { requirement: { permission: "employees.view" } },
         React.createElement("button", null, "Employee button")),
       React.createElement(RolePermissionsEditor, { catalog, workspace }),
@@ -367,7 +408,7 @@ test("task and approval navigation badges only show current-store action counts"
   const permissions = ["tasks.view", "tasks.verify"];
   const context = { workspace, displayPermissions: permissions, loading: false, switchStore() {}, error: null };
   const renderShell = (taskNotifications) => renderToStaticMarkup(React.createElement(PermissionContext.Provider,
-    { value: context }, React.createElement(AppShell, { taskNotifications }, null)));
+    { value: context }, React.createElement(AppShell, { taskNotifications, features: visibility, previewOnly: [], theme: null }, null)));
   const counts = { actorId: 1, storeId: 11, myCount: 2, overdueCount: 1, approvalCount: 3 };
   assert.match(renderShell(counts), /aria-label="2 task actions, including overdue"/);
   assert.match(renderShell(counts), /aria-label="3 approvals"/);
@@ -578,4 +619,26 @@ test("team profile shows management controls only in authorized scope and previe
   assert.doesNotMatch(renderProfile(team, ["teams.view"]), /Add members/);
   assert.doesNotMatch(renderProfile({ ...team, canManage: false }, permissions), />Edit team<\/button>/);
   assert.doesNotMatch(renderProfile({ ...team, isActive: false }, permissions), /Deactivate team<\/button>/);
+});
+
+test("cross-module employee links and training assignment respect availability", () => {
+  const permissions = ["teams.view", "employees.view"];
+  const teamWorkspace = { ...workspace, current: { ...workspace.current, permissions } };
+  const person = { id: 2, name: "Alex", roleName: "Crew", active: true };
+  const team = { id: 5, name: "Front line", description: null, color: "#6366F1", icon: "users", isActive: true,
+    createdAt: "2026-01-01", leaderId: 2, leaderName: "Alex", leaderActive: true, canManage: false, members: [person] };
+  const renderProfile = (available, preview) => renderToStaticMarkup(React.createElement(PermissionContext.Provider,
+    { value: { workspace: teamWorkspace, displayPermissions: preview, loading: false } },
+    React.createElement(TeamProfile, { team, employees: [person], actorId: 1, storeId: 11,
+      storeName: "Test store", permissions, employeesAvailable: available })));
+  assert.match(renderProfile(true, permissions), /href="\/employees\/2"/);
+  assert.doesNotMatch(renderProfile(false, permissions), /href="\/employees\/2"/);
+  assert.doesNotMatch(renderProfile(true, ["teams.view"]), /href="\/employees\/2"/);
+  const data = { groupsInstalled: true, definitions: [], candidates: [], trainingGroups: [
+    { id: 1, name: "Basics", description: "", icon: "users", color: "#6366F1", trainingIds: [], employeeCount: 0, active: true },
+  ] };
+  const renderGroups = (available) => renderToStaticMarkup(React.createElement(TrainingGroupsView, { data, employeesAvailable: available }));
+  assert.match(renderGroups(true), /Assign to employee/);
+  assert.doesNotMatch(renderGroups(false), /Assign to employee/);
+  assert.match(renderGroups(false), /requires access to Employees/);
 });

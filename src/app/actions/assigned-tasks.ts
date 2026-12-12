@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getWorkspaceContext } from "@/lib/authorization";
 import { createCrewPulseClient } from "@/lib/cp-db";
 import { checklistStepSchema } from "@/lib/checklist-response";
+import { canUseFeature } from "@/lib/feature-access";
 
 const id = z.number().int().safe().positive();
 const ids = z.array(id).max(500).refine((values) => new Set(values).size === values.length);
@@ -74,6 +75,7 @@ export async function assignedTaskWindow(value: unknown): Promise<{
   if (!parsed.success) return { error: "Choose a business date and valid availability." };
   const workspace = await getWorkspaceContext();
   if (!workspace?.current) return { error: "Sign in with an active store membership." };
+  if (!await canUseFeature(workspace, "tasks")) return { error: "Tasks are unavailable." };
   const db = createCrewPulseClient();
   let result = await db.rpc("cp_assigned_task_custom_window_checked", {
     p_actor: workspace.user.id, p_store: workspace.current.store.id,
@@ -108,6 +110,7 @@ export async function assignedScheduleWindow(value: unknown): Promise<{ error?: 
   if (!parsed.success || parsed.data.startMode === "immediate") return { error: "Choose valid scheduled dates and times." };
   const workspace = await getWorkspaceContext();
   if (!workspace?.current) return { error: "Sign in with an active store membership." };
+  if (!await canUseFeature(workspace, "tasks")) return { error: "Tasks are unavailable." };
   const result = await createCrewPulseClient().rpc("cp_assigned_task_schedule_window_checked", {
     p_actor: workspace.user.id, p_store: workspace.current.store.id, p_schedule: parsed.data.scheduleId,
     p_start_date: parsed.data.businessDate, p_due_date: parsed.data.dueDate, p_start_mode: parsed.data.startMode,
@@ -134,6 +137,8 @@ export async function assignedTaskAction(value: unknown): Promise<{ error?: stri
   const workspace = await getWorkspaceContext();
   if (!workspace?.current) return { error: "Sign in with an active store membership." };
   const change = parsed.data;
+  if (!await canUseFeature(workspace, change.operation === "review" ? "approvals" : "tasks"))
+    return { error: "This feature is unavailable." };
   if (change.operation === "create" && !schedule.safeParse(change).success)
     return { error: "Choose a business date and valid availability." };
   if (change.operation === "create" && ((change.storeWide && change.sharedStore) ||

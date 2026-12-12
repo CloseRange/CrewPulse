@@ -7,6 +7,36 @@ Project CrewPulse {
 // USERS AND STORES
 // ========================================
 
+Table public.cp_feature_availability {
+    key text [pk]
+    state text [not null, note: 'enabled, coming_soon, hidden, admin_preview; overview and settings remain enabled']
+    updated_at timestamptz [not null, default: `now()`]
+    updated_by bigint
+}
+
+Table public.cp_feature_availability_audit {
+    id bigint [pk, increment]
+    feature_key text [not null, ref: > public.cp_feature_availability.key]
+    old_state text [not null]
+    new_state text [not null]
+    changed_by bigint [not null, ref: > public.cp_user.id]
+    changed_at timestamptz [not null, default: `now()`]
+}
+
+Table public.cp_personal_preferences {
+    user_id bigint [pk, ref: > public.cp_user.id]
+    theme text [not null, default: 'system', note: 'system, light, dark']
+    default_store_id bigint [ref: > public.cp_store.id, note: 'Used only while membership remains active']
+}
+
+Table public.cp_application_config {
+    id boolean [pk, note: 'Singleton, always true']
+    name text [not null]
+    version text [not null]
+    release_channel text [not null, note: 'Development, Beta, Stable']
+    release_notes text [not null]
+}
+
 Table public.cp_user {
     id bigint [pk, increment]
     created_at timestamptz [not null, default: `now()`]

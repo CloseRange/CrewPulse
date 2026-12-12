@@ -11,13 +11,14 @@ import {
   Search,
   Store,
 } from "lucide-react";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { ThemeSync, ThemeToggle, type ThemeMode } from "@/components/theme-toggle";
 import { signOut } from "@/app/actions/auth";
 import { usePermissions } from "@/components/permission-context";
 import { navigation } from "@/lib/navigation";
 import { meetsRequirement } from "@/lib/permissions";
 import type { getTrainingNotifications } from "@/lib/training";
 import type { getAssignedTaskNotifications } from "@/lib/assigned-tasks";
+import type { FeatureKey, FeatureVisibility } from "@/lib/features";
 
 function StorePicker() {
   const { workspace, switchStore, loading, error } = usePermissions();
@@ -45,8 +46,11 @@ function StorePicker() {
   );
 }
 
-export function AppShell({ children, trainingNotifications, trainingNotificationsError = false, taskNotifications, taskNotificationsError = false }: {
+export function AppShell({ children, features, previewOnly, theme, trainingNotifications, trainingNotificationsError = false, taskNotifications, taskNotificationsError = false }: {
   children: React.ReactNode;
+  features: FeatureVisibility | null;
+  previewOnly: FeatureKey[];
+  theme: ThemeMode | null;
   trainingNotifications?: Awaited<ReturnType<typeof getTrainingNotifications>>;
   trainingNotificationsError?: boolean;
   taskNotifications?: Awaited<ReturnType<typeof getAssignedTaskNotifications>>;
@@ -58,7 +62,10 @@ export function AppShell({ children, trainingNotifications, trainingNotification
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const name = [workspace.user.first_name, workspace.user.last_name].filter(Boolean).join(" ") || workspace.user.username || "Crew member";
   const canSeeNavigationItem = (item: (typeof navigation)[number]) =>
-    !item.requirement || (!loading && meetsRequirement(displayPermissions, item.requirement));
+    (item.feature === "overview" || item.feature === "settings" ||
+      (features?.[item.feature] !== undefined && features[item.feature] !== "hidden" &&
+        !(previewOnly.includes(item.feature) && !displayPermissions.includes("features.preview")))) &&
+    (!item.requirement || (!loading && meetsRequirement(displayPermissions, item.requirement)));
   const visibleNavigation = navigation.filter(canSeeNavigationItem);
   const mobileNavigation = navigation.filter((item) => item.mobileLabel && canSeeNavigationItem(item));
   const trainingCount = !loading && trainingNotifications && trainingNotifications.storeId === workspace.current?.store.id &&
@@ -76,6 +83,7 @@ export function AppShell({ children, trainingNotifications, trainingNotification
 
   return (
     <div className={`app-shell${collapsed ? " sidebar-collapsed" : ""}`}>
+      {theme && <ThemeSync actorId={workspace.user.id} mode={theme} />}
       {mobileMenuOpen && (
         <button
           aria-label="Close navigation"
@@ -94,8 +102,10 @@ export function AppShell({ children, trainingNotifications, trainingNotification
         </div>
         <nav aria-label="Main navigation" className="sidebar-nav">
           <p className="nav-caption">WORKSPACE</p>
-          {visibleNavigation.map(({ label, href, icon: Icon }) => {
+          {visibleNavigation.map(({ label, href, feature, icon: Icon }) => {
             const active = pathname === href || pathname.startsWith(`${href}/`);
+            if (features?.[feature] === "coming_soon") return <span className="nav-link" key={href}>
+              <Icon aria-hidden="true" size={19} strokeWidth={1.8} /><span>{label}</span><small>Coming soon</small></span>;
             return (
               <Link
                 aria-current={active ? "page" : undefined}
@@ -119,12 +129,12 @@ export function AppShell({ children, trainingNotifications, trainingNotification
             <div className="help-icon"><span>?</span></div>
             <div><strong>Need a hand?</strong><span>Help center</span></div>
           </div>
-          {workspace.current ? <Link className="profile-chip" href={`/employees/${workspace.user.id}`} title={`View ${name}'s profile`}>
+          {workspace.current && features?.employees === "available" ? <Link className="profile-chip" href={`/employees/${workspace.user.id}`} title={`View ${name}'s profile`}>
             <div className="avatar">{name.slice(0, 1).toUpperCase()}</div>
             <div className="profile-copy"><strong>{name}</strong><span>{workspace.current.role?.name ?? "No store role"}</span></div>
           </Link> : <div className="profile-chip">
             <div className="avatar">{name.slice(0, 1).toUpperCase()}</div>
-            <div className="profile-copy"><strong>{name}</strong><span>No store role</span></div>
+            <div className="profile-copy"><strong>{name}</strong><span>{workspace.current?.role?.name ?? "No store role"}</span></div>
           </div>}
           <form action={signOut}>
             <button className="logout-button" type="submit"><LogOut aria-hidden="true" size={15} /><span>Sign out</span></button>
@@ -177,7 +187,8 @@ export function AppShell({ children, trainingNotifications, trainingNotification
       </div>
 
       <nav aria-label="Mobile navigation" className="mobile-bottom-nav">
-        {mobileNavigation.map(({ label, href, icon: Icon, mobileLabel }) => (
+        {mobileNavigation.map(({ label, href, feature, icon: Icon, mobileLabel }) => features?.[feature] === "coming_soon" ?
+          <span className="mobile-nav-link" key={href}><Icon aria-hidden="true" size={20} /><span>{mobileLabel ?? label}</span><small>Coming soon</small></span> : (
           <Link
             aria-current={pathname === href ? "page" : undefined}
             className={`mobile-nav-link${pathname === href ? " active" : ""}`}

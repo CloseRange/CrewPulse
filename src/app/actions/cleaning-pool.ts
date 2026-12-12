@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getWorkspaceContext } from "@/lib/authorization";
 import { createCrewPulseClient } from "@/lib/cp-db";
 import { checklistStepSchema } from "@/lib/checklist-response";
+import { canUseFeature } from "@/lib/feature-access";
 
 const id = z.number().int().safe().positive();
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable();
@@ -26,6 +27,7 @@ export async function cleaningPoolAction(value: unknown): Promise<{ error?: stri
   if (!parsed.success) return { error: "Enter valid cleaning task details." };
   const workspace = await getWorkspaceContext();
   if (!workspace?.current) return { error: "Sign in with an active store membership." };
+  if (!await canUseFeature(workspace, "tasks")) return { error: "Tasks are unavailable." };
   const change = parsed.data;
   const common = { p_actor: workspace.user.id, p_store: workspace.current.store.id };
   const db = createCrewPulseClient();

@@ -24,7 +24,9 @@ type Change =
   | { operation: "deactivate" | "reactivate"; teamId: number }
   | { operation: "add_members"; teamId: number; userIds: number[] };
 
-export function TeamDirectoryView({ directory, workspace }: { directory: TeamDirectory; workspace: WorkspaceContext }) {
+export function TeamDirectoryView({ directory, workspace, employeesAvailable }: {
+  directory: TeamDirectory; workspace: WorkspaceContext; employeesAvailable: boolean;
+}) {
   const { displayPermissions, workspace: liveWorkspace, loading } = usePermissions();
   const actual = workspace.current?.permissions ?? [];
   const can = (permission: string) => !loading && liveWorkspace.current?.store.id === workspace.current?.store.id &&
@@ -126,7 +128,9 @@ export function TeamDirectoryView({ directory, workspace }: { directory: TeamDir
         {can("teams.manage_members") && person.canManage && <label className="team-check"><input type="checkbox" aria-label={`Select ${person.name}`}
           checked={validSelected.includes(person.id)} disabled={validSelected.length >= 100 && !validSelected.includes(person.id)}
           onChange={() => setSelected((previous) => previous.includes(person.id) ? previous.filter((id) => id !== person.id) : [...previous, person.id])} /></label>}
-        <Link className="team-person" href={`/employees/${person.id}`}><span className="directory-avatar">{initials(person.name)}</span><strong>{person.name}</strong></Link><RoleBadge name={person.roleName} />
+        {employeesAvailable && can("employees.view")
+          ? <Link className="team-person" href={`/employees/${person.id}`}><span className="directory-avatar">{initials(person.name)}</span><strong>{person.name}</strong></Link>
+          : <span className="team-person"><span className="directory-avatar">{initials(person.name)}</span><strong>{person.name}</strong></span>}<RoleBadge name={person.roleName} />
       </li>)}</ul> : <p className="team-muted">No unassigned employees match.</p>}
     </section>}
     <TeamDialog open={dialog === "create" || dialog === "edit"} title={editing ? "Edit team" : "Create team"} wide onClose={() => !pending && setDialog(null)}>

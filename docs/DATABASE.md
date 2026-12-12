@@ -14,6 +14,33 @@ Store access also requires `cp_store_user.is_active = true`; NULL is inactive.
 `cp_store_user.leader_id` identifies a user's direct leader in that store. Profile
 picture numbers are reserved for a future predefined picture catalog.
 
+Apply `20261212000000_cp_v1_settings_features.sql` after the simple time-off and
+calendar migrations. It installs service-role-only checked settings operations,
+personal theme/default-store preferences, application metadata, feature availability,
+and an audit trail. The application requires this migration to load authenticated
+workspaces. Provision `features.manage` and `features.preview` for the appropriate
+global administrator's role, and `settings.manage_application` for administrators
+who maintain release information; `is_global_admin` alone does not grant these
+permissions. Store configuration requires the existing `stores.settings` permission.
+The new permission keys are not automatically granted to any role.
+For example, after deciding which existing global-administrator role should manage
+these settings, grant its role ID explicitly (replace `YOUR_ROLE_ID`):
+
+```sql
+insert into public.cp_role_permission(role_id, permission_id)
+select YOUR_ROLE_ID, id from public.cp_permission
+where key in ('features.manage','features.preview','settings.manage_application')
+on conflict (role_id, permission_id) do nothing;
+```
+
+Overview and Settings cannot be disabled. Feature state controls interface and
+request access independently from role permissions. The Recognition page setting
+does not disable task reward credits. Existing recurring-task and cleaning
+schedulers continue to preserve operational workflows when a feature is hidden;
+changing a feature state does not delete records or pause scheduled occurrences.
+Store-hour changes affect future scheduling calculations, not saved task timestamps.
+An inactive preferred-store membership is ignored on the next sign-in.
+
 Apply the `cp_authorization` migration to the existing `cp_` database before using
 the new workspace. It adds the global-administrator flag, protects privileged
 tables and functions from browser roles, validates reporting relationships, and

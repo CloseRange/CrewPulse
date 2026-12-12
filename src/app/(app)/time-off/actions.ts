@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getWorkspaceContext } from "@/lib/authorization";
 import { createCrewPulseClient } from "@/lib/cp-db";
+import { canUseFeature } from "@/lib/feature-access";
 
 const id = z.number().int().safe().positive();
 const input = z.discriminatedUnion("operation", [
@@ -18,6 +19,7 @@ export async function timeOffAction(value: unknown): Promise<{ error?: string; s
   if (!parsed.success) return { error: "Enter valid dates or notice days." };
   const workspace = await getWorkspaceContext();
   if (!workspace?.current) return { error: "Sign in with an active store membership." };
+  if (!await canUseFeature(workspace, "time_off")) return { error: "Time off is unavailable." };
   const db = createCrewPulseClient();
   const common = { p_actor: workspace.user.id, p_store: workspace.current.store.id };
   const change = parsed.data;

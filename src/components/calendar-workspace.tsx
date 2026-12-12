@@ -31,7 +31,7 @@ function eventTextColor(color: string) {
     .map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
   return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2] > 0.179 ? "#111827" : "#ffffff";
 }
-export function CalendarWorkspace({ data, initialCreate = false }: { data: CalendarData; initialCreate?: boolean }) {
+export function CalendarWorkspace({ data, initialCreate = false, timeOffEnabled = true }: { data: CalendarData; initialCreate?: boolean; timeOffEnabled?: boolean }) {
   const router = useRouter();
   const { displayPermissions, loading } = usePermissions();
   const { confirm, confirmationDialog } = useConfirmation();
@@ -119,7 +119,7 @@ export function CalendarWorkspace({ data, initialCreate = false }: { data: Calen
       <aside className="calendar-details" aria-label="Selected date details">
         <h2>{dateLabel(selected, { weekday: "long", month: "long", day: "numeric" })}</h2>
         <div className="calendar-details-actions">
-          <button type="button" className="button-outline" onClick={() => { setError(""); setEndDate(selected); setRequestOpen(true); }}>Request day off</button>
+          {timeOffEnabled && <button type="button" className="button-outline" onClick={() => { setError(""); setEndDate(selected); setRequestOpen(true); }}>Request day off</button>}
           {canManage && dayEvents.length === 0 && <button type="button" className="button-primary" onClick={() => editEvent("new")}><Plus size={16} /> Add event</button>}
         </div>
         <h3>Events</h3>
@@ -137,8 +137,8 @@ export function CalendarWorkspace({ data, initialCreate = false }: { data: Calen
           <strong>{item.isMine ? "Your request" : item.name}</strong>
           <p>{dateLabel(item.startDate, { dateStyle: "medium" })}{item.endDate !== item.startDate &&
             ` – ${dateLabel(item.endDate, { dateStyle: "medium" })}`}</p></article>)}
-        {!dayRequests.length && <p className="assigned-notice">{canView ? "No requests." : "You have no time off requested."}</p>}
-        <Link href="/time-off" className="calendar-time-off-link">Manage your requests</Link>
+        {timeOffEnabled && !dayRequests.length && <p className="assigned-notice">{canView ? "No requests." : "You have no time off requested."}</p>}
+        {timeOffEnabled && <Link href="/time-off" className="calendar-time-off-link">Manage your requests</Link>}
       </aside>
     </div>
     <TeamDialog open={requestOpen} title="Request time off" onClose={() => !pending && setRequestOpen(false)}>

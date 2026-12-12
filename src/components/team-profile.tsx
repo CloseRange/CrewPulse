@@ -25,9 +25,10 @@ type Change =
   | { operation: "assign_leader"; teamId: number; leaderId: number }
   | { operation: "add_members" | "remove_members"; teamId: number; userIds: number[] };
 
-export function TeamProfile({ team, employees, actorId, storeId, storeName, permissions, cleaning }: {
+export function TeamProfile({ team, employees, actorId, storeId, storeName, permissions, cleaning, employeesAvailable }: {
   team: Team; employees: TeamPerson[]; actorId: number; storeId: number; storeName: string; permissions: PermissionKey[];
   cleaning: Awaited<ReturnType<typeof getTeamCleaningStats>>;
+  employeesAvailable: boolean;
 }) {
   const router = useRouter();
   const { workspace, displayPermissions, loading } = usePermissions();
@@ -89,7 +90,10 @@ export function TeamProfile({ team, employees, actorId, storeId, storeName, perm
       {canRemove && <label className="team-check"><input type="checkbox" aria-label={`Select ${person.name}`}
         checked={validSelected.includes(person.id)} disabled={pending || (validSelected.length >= 100 && !validSelected.includes(person.id))}
         onChange={() => setSelected((previous) => previous.includes(person.id) ? previous.filter((id) => id !== person.id) : [...previous, person.id])} /></label>}
-      <Link href={`/employees/${person.id}`} className="team-person"><span className="directory-avatar" aria-hidden="true">{initials(person.name)}</span><strong>{person.name}</strong></Link>
+      {employeesAvailable && !loading && workspace.current?.store.id === storeId && workspace.user.id === actorId &&
+        hasPermission(permissions, "employees.view") && hasPermission(actual, "employees.view") && hasPermission(displayPermissions, "employees.view")
+        ? <Link href={`/employees/${person.id}`} className="team-person"><span className="directory-avatar" aria-hidden="true">{initials(person.name)}</span><strong>{person.name}</strong></Link>
+        : <span className="team-person"><span className="directory-avatar" aria-hidden="true">{initials(person.name)}</span><strong>{person.name}</strong></span>}
       <div className="team-member-meta"><RoleBadge name={person.roleName} />
         {person.id === team.leaderId && <span className="team-leader-badge"><Crown size={13} /> Team leader</span>}
         {person.id !== team.leaderId && person.leaderId === team.leaderId && <span className="team-direct-badge">Direct report</span>}
