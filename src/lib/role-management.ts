@@ -42,3 +42,14 @@ export async function getRoleCatalog() {
 
 export type PermissionCatalog = Awaited<ReturnType<typeof getPermissionCatalog>>;
 export type RoleCatalog = Awaited<ReturnType<typeof getRoleCatalog>>;
+
+export function getAssignableRoles(catalog: PermissionCatalog, actorRoleId: number) {
+  const actor = catalog.roles.find((role) => role.id === actorRoleId);
+  if (!actor) throw new Error("The current store role was not found in the role catalog.");
+  if (actor.rank === null) return [];
+  const actorRank = actor.rank;
+  const grants = new Set(actor.permissionIds);
+  return catalog.roles.filter((role) => role.rank !== null && role.rank < actorRank &&
+    role.permissionIds.every((permissionId) => grants.has(permissionId)))
+    .map((role) => ({ id: role.id, name: role.name ?? "Unnamed role" }));
+}

@@ -6,6 +6,7 @@ import { getPermissionCatalog } from "@/lib/role-management";
 import { getTrainingNotifications } from "@/lib/training";
 import { getV1Settings } from "@/lib/v1-settings";
 import { featureKeys, visibleFeatures } from "@/lib/features";
+import { getSupportCounts } from "@/lib/support";
 
 export default async function AuthenticatedLayout({
   children,
@@ -21,6 +22,11 @@ export default async function AuthenticatedLayout({
   let trainingNotificationsError = false;
   let taskNotifications: Awaited<ReturnType<typeof getAssignedTaskNotifications>> = null;
   let taskNotificationsError = false;
+  let supportCounts: Awaited<ReturnType<typeof getSupportCounts>> | null = null;
+  if (workspace.current) {
+    try { supportCounts = await getSupportCounts(workspace); }
+    catch (error) { console.error("Unable to load support counts:", error); }
+  }
   if (features?.training === "available") {
     try {
       trainingNotifications = await getTrainingNotifications(workspace);
@@ -45,7 +51,7 @@ export default async function AuthenticatedLayout({
     <PermissionProvider workspace={workspace} debugCatalog={debugCatalog}>
       <AppShell features={features} previewOnly={workspace.user.is_global_admin && config
         ? featureKeys.filter((key) => config.features[key] === "admin_preview") : []}
-        theme={config?.preferences.theme ?? null} trainingNotifications={trainingNotifications} trainingNotificationsError={trainingNotificationsError}
+        theme={config?.preferences.theme ?? null} supportCounts={supportCounts} trainingNotifications={trainingNotifications} trainingNotificationsError={trainingNotificationsError}
         taskNotifications={taskNotifications} taskNotificationsError={taskNotificationsError}>{children}</AppShell>
     </PermissionProvider>
   );

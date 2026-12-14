@@ -41,6 +41,52 @@ changing a feature state does not delete records or pause scheduled occurrences.
 Store-hour changes affect future scheduling calculations, not saved task timestamps.
 An inactive preferred-store membership is ignored on the next sign-in.
 
+Apply `20261214010000_cp_checklist_auto_start.sql` after the checklist inspection
+migration to start an available task atomically when a checklist response is saved or
+the task is submitted directly.
+Existing task availability, authorization, and submission rules still apply.
+
+Apply `20261214020000_cp_store_creation_transfers.sql` after the authorization,
+employee management, team management, inactive-team-membership, and V1 settings
+migrations. Active global administrators can create stores from Settings; the creator
+is added with their current role. New stores use the database's default time zone and
+start time, with a 5:00 AM end time; configure their hours after creation.
+The migration grants `stores.manage_memberships` to existing roles named `GM` or
+`General Manager`. Other roles can be granted it explicitly; a shared role grant
+applies to every member of that role.
+
+An authorized manager can transfer an active employee within their management scope
+from the selected store to another store, choosing a lower-ranked role whose permissions
+they already hold. Existing active destination memberships must be managed separately.
+The source membership is deactivated, unrelated memberships are unchanged, and the
+primary designation follows the move if the source was primary. The destination
+leader is unassigned. Store balances and historical records remain in their original
+stores; existing inactive destination balances are retained. Active direct reports and
+team leadership must be reassigned before transfer.
+
+Apply `20261214030000_cp_training_logins.sql` after `cp_authorization`. It stores
+an optional shared training password separately from the CrewPulse PIN. Active
+employees can view and edit training login notes for active employees in their
+selected store, regardless of role; the username comes from `cp_user.username`.
+The note belongs to the employee, so employees sharing any of their active stores
+can access the same value. It is intentionally stored in readable form and is not
+suitable for personal passwords or CrewPulse PINs. Browser database roles cannot
+access the table or checked RPCs directly.
+
+Apply `20261212010000_cp_support.sql` after `20261212000000_cp_v1_settings_features.sql`
+and the task and time-off migrations. It creates private application-support submissions,
+responses, attachments, links, status history, and a private Storage bucket. It grants
+`support.create` and `support.view_own` to existing roles, and grants `support.manage`
+and `support.respond` to roles currently assigned to active global administrators.
+Newly created roles receive those personal grants automatically; active members without
+a role retain personal support access. The latter administrative operations also require the acting user to be a global administrator in an
+active store membership; managers do not receive access merely from their rank. New roles
+and future administrators must receive the appropriate administrative grants when provisioned.
+The submission limit is ten per employee per hour; up to three JPEG, PNG, or WebP
+attachments of at most 5 MB each are accepted. Support updates appear as an in-app
+Help Center badge; no push delivery is installed. Deploy the migration before the new
+application code. Run it on the project used by `SUPABASE_URL`, not another project.
+
 Apply the `cp_authorization` migration to the existing `cp_` database before using
 the new workspace. It adds the global-administrator flag, protects privileged
 tables and functions from browser roles, validates reporting relationships, and

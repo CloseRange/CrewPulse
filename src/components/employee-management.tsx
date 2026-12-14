@@ -5,6 +5,7 @@ import { createElement, useEffect, useState, useTransition } from "react";
 import { CalendarDays, Coins, MoreHorizontal, Star, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { manageEmployee } from "@/app/actions/employees";
+import { manageStore } from "@/app/actions/stores";
 import { manageTeam } from "@/app/actions/teams";
 import { useConfirmation, type ConfirmationOptions } from "@/components/confirmation-dialog";
 import { usePermissions } from "@/components/permission-context";
@@ -21,7 +22,7 @@ type ProfileTeam = {
   id: number; name: string; icon: string | null; color: string | null; isActive: boolean;
   leaderId: number; canManage: boolean; member: boolean;
 };
-type Dialog = "edit" | "role" | "leader" | "username" | "pin" | "store" | "account" | "teams" | null;
+type Dialog = "edit" | "role" | "leader" | "username" | "pin" | "store" | "account" | "teams" | "transfer" | null;
 type Tab = "overview" | "stores" | "account" | "training";
 
 function initials(name: string) {
@@ -32,9 +33,10 @@ function Avatar({ name }: { name: string }) {
   return <span className="employee-profile-person-avatar" aria-hidden="true">{initials(name)}</span>;
 }
 
-export function EmployeeManagement({ employee, directory, workspace, memberships, teams, training = null }: {
+export function EmployeeManagement({ employee, directory, workspace, memberships, teams, training = null, transferOptions = null }: {
   employee: Employee; directory: EmployeeDirectory; workspace: WorkspaceContext;
   memberships: EmployeeMembership[]; teams: ProfileTeam[] | null; training?: ProfileTraining | null;
+  transferOptions?: { stores: { id: number; name: string | null; number: string | null }[]; roles: { id: number; name: string }[] } | null;
 }) {
   const router = useRouter();
   const { workspace: liveWorkspace, displayPermissions, loading } = usePermissions();
@@ -56,6 +58,7 @@ export function EmployeeManagement({ employee, directory, workspace, memberships
   const canUsername = shared && can("employees.change_username");
   const canPin = shared && can("employees.reset_pin");
   const canStore = employee.membershipActive ? can("employees.deactivate") : can("employees.reactivate");
+  const canTransfer = employee.isActive && can("stores.manage_memberships") && transferOptions !== null;
   const canAccount = shared && (employee.status === 1 ? can("employees.deactivate")
     : employee.status === 0 && can("employees.reactivate"));
   const canTeams = Boolean(teams?.some((team) => team.isActive && team.canManage)) && allowed("teams.view") && allowed("teams.manage_members") &&
@@ -145,11 +148,12 @@ export function EmployeeManagement({ employee, directory, workspace, memberships
         </div>
         <div className="employee-profile-hero-actions">
           {(canEdit || canRole || canLeader || canUsername || canStore) && <button className="button-primary" type="button" onClick={() => open("edit")}>Edit profile</button>}
-          {(canRole || canLeader || canTeams || canUsername || canPin || canStore || canAccount) && <details className="employee-profile-menu">
+          {(canRole || canLeader || canTeams || canUsername || canPin || canStore || canAccount || canTransfer) && <details className="employee-profile-menu">
             <summary aria-label="Employee management actions"><MoreHorizontal size={20} /></summary><div>
               {canRole && <button type="button" onClick={() => open("role")}>Change role</button>}
               {canLeader && <button type="button" onClick={() => open("leader")}>Change direct leader</button>}
               {canTeams && <button type="button" onClick={() => open("teams")}>Manage teams</button>}
+              {canTransfer && <button type="button" onClick={() => open("transfer")}>Transfer to another store</button>}
               {canUsername && <button type="button" onClick={() => open("username")}>Change username</button>}
               {canPin && <button type="button" onClick={() => open("pin")}>Reset PIN</button>}
               {(canStore || canAccount) && <hr />}
@@ -207,6 +211,10 @@ export function EmployeeManagement({ employee, directory, workspace, memberships
         <section className="employee-profile-card"><h2>Recognition</h2><p className="employee-profile-muted">Applause is a monthly store balance. Crew Credits are shared across stores.</p>
           <dl className="employee-profile-recognition"><div><dt>Applause</dt><dd>{employee.applausePoints ?? "Unavailable"}</dd></div><div><dt>Crew Credits</dt><dd>{employee.crewCredits ?? "Unavailable"}</dd></div></dl>
         </section>
+        {employee.isActive && <section className="employee-profile-card"><div className="employee-profile-section-heading">
+          <div><h2>Training login</h2><p>Shared with employees at the same store.</p></div>
+          <Link className="employee-profile-text-button" href={`/settings/training-logins#employee-${employee.id}`}>View login</Link>
+        </div></section>}
       </div>
     </div>}
     {tab === "stores" && <section className="employee-profile-card"><div className="employee-profile-section-heading"><div><h2>Store memberships</h2><p>Only stores you are authorized to view are shown.</p></div></div>
@@ -280,6 +288,36 @@ export function EmployeeManagement({ employee, directory, workspace, memberships
         {message?.error && <p className="employee-profile-error" role="alert">{message.text}</p>}
         <button type="button" className="button-outline" disabled={pending} onClick={() => statusChange(dialog === "account")}>{dialog === "store" ? employee.membershipActive ? "Deactivate store access" : "Reactivate store access" : employee.status === 1 ? "Deactivate account" : "Reactivate account"}</button>
       </div>
+    </TeamDialog>
+    <TeamDialog open={dialog === "transfer" && canTransfer} title="Transfer employee" onClose={() => !pending && setDialog(null)}>
+      <form className="employee-profile-dialog-body employee-profile-form" onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        void (async () => {
+          if (!await confirm({ title: "Transfer employee?", description: "This removes access and team memberships in the current store. Store-specific points and historical records stay there. The destination leader will be unassigned.", confirmLabel: "Transfer" })) return;
+          setMessage(null);
+          startTransition(async () => {
+            try {
+              const result = await manageStore({ operation: "transfer", sourceId: current?.store.id, targetId: employee.id,
+                destinationId: Number(data.get("destinationId")), roleId: Number(data.get("roleId")) });
+              if (result.error || !result.success) { setMessage({ text: result.error ?? "Transfer failed.", error: true }); return; }
+              router.push("/employees"); router.refresh();
+            } catch (error) {
+              console.error("Employee transfer failed:", error);
+              setMessage({ text: "Unable to reach the server. Try again.", error: true });
+            }
+          });
+        })();
+      }}>
+        <p>Move {employee.name} from {current?.store.name ?? "the selected store"}. Other store memberships remain unchanged.</p>
+        <label className="field-label">Destination store<select className="field-input" name="destinationId" required defaultValue=""><option value="" disabled>Select store</option>
+          {transferOptions?.stores.map((store) => <option key={store.id} value={store.id}>{store.name ?? "Store"}{store.number ? ` · #${store.number}` : ""}</option>)}</select></label>
+        <label className="field-label">Destination role<select className="field-input" name="roleId" required defaultValue=""><option value="" disabled>Select role</option>
+          {transferOptions?.roles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}</select></label>
+        {(!transferOptions?.stores.length || !transferOptions.roles.length) && <p>A destination store and an assignable role are required.</p>}
+        {message?.error && <p className="employee-profile-error" role="alert">{message.text}</p>}
+        <button className="button-primary" disabled={pending || !transferOptions?.stores.length || !transferOptions.roles.length}>{pending ? "Transferring…" : "Transfer employee"}</button>
+      </form>
     </TeamDialog>
     <TeamDialog open={dialog === "teams" && canTeams} title="Manage team memberships" onClose={() => !pending && setDialog(null)}>
       <div className="employee-profile-dialog-body"><p>Team membership does not change reporting relationships.</p>

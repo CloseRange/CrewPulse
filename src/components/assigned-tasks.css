@@ -146,3 +146,53 @@ button.cleaning-library-main:hover strong, button.cleaning-assignment-main:hover
   .assigned-card-heading { flex-wrap: wrap; }
   .assigned-crew-row > summary { flex-wrap: wrap; }
 }
+
+.task-dialog-back { display:none; }
+.task-detail-dialog { overscroll-behavior:contain; }
+.task-detail-dialog .assigned-detail { gap:14px; min-width:0; }
+.task-detail-dialog .assigned-detail p { margin:5px 0; overflow-wrap:anywhere; }
+.task-detail-dialog .assigned-checklist-builder { gap:10px; }
+.task-detail-dialog .assigned-checklist-builder progress { width:100%; height:9px; accent-color:var(--primary); }
+.task-detail-dialog .assigned-checklist-builder progress.complete { accent-color:var(--success); }
+.task-detail-dialog .assigned-checklist-row { display:block; padding:12px 0; font-size:14px; }
+.task-detail-dialog .assigned-checklist-row > span { display:block; }
+.task-detail-dialog .assigned-checklist-row > div.inspection-response { display:grid; width:100%; gap:9px; }
+.task-detail-dialog .inspection-checkbox { display:flex !important; min-height:48px; gap:12px; cursor:pointer; }
+.task-detail-dialog .inspection-checkbox input { width:24px; height:24px; flex:none; accent-color:var(--primary); }
+.task-detail-dialog .inspection-checkbox span { display:grid; gap:3px; }
+.task-detail-dialog .inspection-choice { display:flex; gap:8px; }
+.task-detail-dialog .inspection-choice button { display:flex; justify-content:center; align-items:center; gap:7px; min-height:48px; padding:8px; color:var(--text); border:1px solid var(--border); }
+.task-detail-dialog .inspection-choice button[aria-pressed="true"] { border-color:var(--primary); color:var(--primary); background:color-mix(in srgb,var(--primary) 12%,var(--surface)); }
+.task-detail-dialog .inspection-choice button[aria-pressed="true"][data-result="expected"] { border-color:var(--success); color:var(--success); background:color-mix(in srgb,var(--success) 12%,var(--surface)); }
+.task-detail-dialog .inspection-choice button[aria-pressed="true"][data-result="unexpected"] { border-color:var(--error); color:var(--error); background:color-mix(in srgb,var(--error) 10%,var(--surface)); }
+.task-detail-dialog .inspection-response textarea, .task-detail-dialog .task-submit-form textarea { width:100%; font-size:16px; scroll-margin-block:100px; }
+.task-detail-dialog .inspection-response > button { min-height:44px; padding:8px 12px; text-align:left; }
+.task-detail-dialog .inspection-response .inspection-clear { color:var(--text-muted); font-size:12px; }
+.task-extra { border-top:1px solid var(--border); padding-top:10px; }
+.task-extra summary { min-height:44px; display:flex; align-items:center; cursor:pointer; font-weight:600; }
+.task-extra summary::after { content:"+"; margin-left:auto; color:var(--text-muted); }
+.task-extra[open] summary::after { content:"−"; }
+.task-correction { padding:12px; border-radius:9px; color:var(--text); background:color-mix(in srgb,var(--warning) 12%,var(--surface)); }
+.task-optional-actions, .task-photo-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.task-optional-actions button, .task-photo-actions button, .task-photo-selected > button:not(.task-photo-thumbnail) { min-height:44px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--primary); padding:8px 12px; font:inherit; cursor:pointer; }
+.task-photo-actions button { display:inline-flex; align-items:center; gap:6px; }
+.task-file-input { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.task-photo-input { display:grid; gap:8px; }
+.task-photo-selected { display:flex; align-items:center; gap:10px; min-width:0; }
+.task-photo-selected span { flex:1; overflow-wrap:anywhere; font-size:12px; }
+.task-photo-thumbnail { width:72px; height:64px; padding:0; border:0; background:none; cursor:pointer; }
+.task-photo-thumbnail img { width:100%; height:100%; object-fit:cover; border-radius:8px; }
+.task-photo-dialog img { max-width:100%; max-height:75dvh; object-fit:contain; }
+.task-submit-footer { position:sticky; bottom:-20px; z-index:2; display:grid; gap:5px; background:var(--surface); padding:10px 0 20px; border-top:1px solid var(--border); }
+.task-submit-footer small { color:var(--text-muted); }
+.task-submit-footer button { min-height:48px; width:100%; }
+@media (max-width:600px) {
+  .directory-dialog.task-detail-dialog { position:fixed; inset:0; width:100%; max-width:100%; height:100dvh; max-height:100dvh; margin:0; border:0; border-radius:0; padding:0 16px; padding-left:max(16px,env(safe-area-inset-left)); padding-right:max(16px,env(safe-area-inset-right)); overflow-y:auto; overflow-x:hidden; }
+  .task-detail-dialog > .directory-dialog-header { position:sticky; top:0; z-index:3; justify-content:flex-start; margin:0 -16px 14px; padding:max(8px,env(safe-area-inset-top)) 16px 8px; background:var(--surface); border-bottom:1px solid var(--border); }
+  .task-detail-dialog > .directory-dialog-header h2 { flex:1; min-width:0; overflow-wrap:anywhere; }
+  .task-detail-dialog .task-dialog-back { display:grid; place-items:center; min-width:44px; min-height:44px; }
+  .task-detail-dialog > .directory-dialog-header .task-dialog-close { display:none; }
+  .task-detail-dialog .task-submit-footer { bottom:0; margin:0 -16px; padding:10px 16px max(12px,env(safe-area-inset-bottom)); }
+  .task-detail-dialog:has(textarea:focus) .task-submit-footer { position:static; }
+  .directory-dialog.task-photo-dialog { position:fixed; inset:0; width:100%; max-width:100%; height:100dvh; max-height:100dvh; margin:0; border:0; border-radius:0; padding:16px; }
+}

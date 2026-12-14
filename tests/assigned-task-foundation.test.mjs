@@ -668,6 +668,7 @@ test("assigned task reward foundation credits an eligible submitter exactly once
 
   {
   await db.exec(await fs.readFile(new URL("../supabase/migrations/20261210150000_cp_checklist_inspection.sql", import.meta.url), "utf8"));
+  await db.exec(await fs.readFile(new URL("../supabase/migrations/20261214010000_cp_checklist_auto_start.sql", import.meta.url), "utf8"));
   assert.equal((await db.query("select response_value from cp_task_submission_checklist where submission_id=$1 limit 1", [firstChecklistSubmission])).rows[0].response_value, true);
   assert.equal((await db.query("select has_function_privilege('authenticated','cp_assigned_task_checklist_response_checked(bigint,bigint,bigint,bigint,jsonb,text,text)','execute') as allowed")).rows[0].allowed, false);
   const inspectionSteps = [
@@ -679,6 +680,15 @@ test("assigned task reward foundation credits an eligible submitter exactly once
   const inspectionCreate = (steps) => db.query(`select cp_assigned_task_create_checklist_checked(
     1,11,'Inspection','',1,'2099-12-09',null,true,array[3]::bigint[],array[]::bigint[],0,
     true,false,5,7,$1::jsonb) as id`, [JSON.stringify(steps)]);
+  const emptyInstance = Number((await inspectionCreate([])).rows[0].id);
+  const emptyAssignment = Number((await db.query("select id from cp_task_assignment where instance_id=$1", [emptyInstance])).rows[0].id);
+  await assert.rejects(db.query("select cp_assigned_task_submit_checked(2,11,$1,'',array[]::text[])", [emptyAssignment]), /not assigned/);
+  assert.equal((await db.query("select status from cp_task_assignment where id=$1", [emptyAssignment])).rows[0].status, 1);
+  await db.query("select cp_assigned_task_submit_checked(3,11,$1,'',array[]::text[])", [emptyAssignment]);
+  const emptyStarted = (await db.query("select status,claimed_by,claimed_at from cp_task_assignment where id=$1", [emptyAssignment])).rows[0];
+  assert.equal(emptyStarted.status, 3);
+  assert.equal(Number(emptyStarted.claimed_by), 3);
+  assert.ok(emptyStarted.claimed_at);
   await assert.rejects(inspectionCreate([{ ...inspectionSteps[0], expectedAnswer: null }]), /configuration/);
   await assert.rejects(inspectionCreate([{ ...inspectionSteps[0], requiresPhoto: true }]), /configuration/);
   await assert.rejects(inspectionCreate([{ ...inspectionSteps[1], responseType: "checkbox", explanationCondition: "yes" }]), /configuration/);
@@ -700,10 +710,16 @@ test("assigned task reward foundation credits an eligible submitter exactly once
   await assert.rejects(respond(2, yes, true), /not assigned/);
   await assert.rejects(db.query("select cp_assigned_task_checklist_set_checked(3,11,$1,$2,true,null)", [inspectionAssignment, yes]), /response RPC/);
   await assert.rejects(respond(3, yes, "yes"), /Invalid checklist response/);
+  assert.equal((await db.query("select status from cp_task_assignment where id=$1", [inspectionAssignment])).rows[0].status, 1);
   await respond(3, yes, false);
+  const started = (await db.query("select status,claimed_by,claimed_at from cp_task_assignment where id=$1", [inspectionAssignment])).rows[0];
+  assert.equal(started.status, 2);
+  assert.equal(Number(started.claimed_by), 3);
+  assert.ok(started.claimed_at);
   assert.deepEqual((await db.query("select response_value,is_complete from cp_task_checklist_progress where assignment_id=$1 and requirement_id=$2",
     [inspectionAssignment, yes])).rows[0], { response_value: false, is_complete: false });
   await respond(3, yes, false, "Problem");
+  assert.equal((await db.query("select claimed_at from cp_task_assignment where id=$1", [inspectionAssignment])).rows[0].claimed_at.getTime(), started.claimed_at.getTime());
   assert.equal((await db.query("select is_complete from cp_task_checklist_progress where assignment_id=$1 and requirement_id=$2",
     [inspectionAssignment, yes])).rows[0].is_complete, false);
   const photo = `11/${inspectionAssignment}/3/00000000-0000-4000-8000-000000000003`;

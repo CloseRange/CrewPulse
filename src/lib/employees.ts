@@ -3,7 +3,7 @@ import "server-only";
 import { z } from "zod";
 import type { WorkspaceContext } from "@/lib/authorization";
 import { createCrewPulseClient, readPages } from "@/lib/cp-db";
-import { getPermissionCatalog } from "@/lib/role-management";
+import { getAssignableRoles, getPermissionCatalog } from "@/lib/role-management";
 import { hasPermission, subordinateIds } from "@/lib/permissions";
 
 const id = z.number().int().safe().positive();
@@ -75,11 +75,7 @@ export async function getEmployeeDirectory(workspace: WorkspaceContext) {
 
   const mayAssign = hasPermission(current.permissions, "employees.assign_role");
   const catalog = mayAssign ? await getPermissionCatalog() : null;
-  const assignableRoles = catalog?.roles.filter((role) => role.rank != null && current.role?.rank != null &&
-    role.rank < current.role.rank && role.permissionIds.every((permissionId) => {
-      const permission = catalog.permissions.find((item) => item.id === permissionId);
-      return permission && hasPermission(current.permissions, permission.key);
-    })).map((role) => ({ id: role.id, name: role.name ?? "Unnamed role" })) ?? [];
+  const assignableRoles = catalog && current.role ? getAssignableRoles(catalog, current.role.id) : [];
   return { employees, assignableRoles };
 }
 

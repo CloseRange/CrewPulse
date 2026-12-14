@@ -25,6 +25,10 @@ Module._load = function (request, parent, isMain) {
   if (request === "next/navigation") return { usePathname: () => "/settings", useRouter: () => ({ refresh() {} }) };
   if (request === "@/app/actions/auth") return { signOut() {} };
   if (request === "@/app/actions/settings") return { settingsAction() {} };
+  if (request === "@/app/actions/stores") return { manageStore() {} };
+  if (request === "@/app/actions/training-logins") return { saveTrainingLogin() {} };
+  if (request === "@/app/actions/support") return { supportAction() {} };
+  if (request === "next/image") return function MockImage(props) { return React.createElement("img", props); };
   if (request === "@/app/actions/workspace") return { selectStore() {} };
   if (request === "@/app/actions/roles") return { manageRole() {}, saveRolePermissions() {} };
   if (request === "@/app/actions/employees") return { manageEmployee() {} };
@@ -65,6 +69,8 @@ const { TimeOffWorkspace } = require("../src/components/time-off-workspace.tsx")
 const { CalendarWorkspace } = require("../src/components/calendar-workspace.tsx");
 const { DashboardGuard } = require("../src/components/dashboard-guard.tsx");
 const { SettingsWorkspace } = require("../src/components/settings-workspace.tsx");
+const { TrainingLogins } = require("../src/components/training-logins.tsx");
+const { SupportWorkspace } = require("../src/components/support-workspace.tsx");
 const { RewardDisplay } = require("../src/components/reward-display.tsx");
 const { CleaningPoolSection } = require("../src/components/cleaning-pool.tsx");
 const { AssignedTaskEditor } = require("../src/components/assigned-task-editor.tsx");
@@ -83,6 +89,36 @@ const workspace = {
 };
 workspace.memberships = [workspace.current];
 const catalog = { permissions: [], roles: [{ id: 23, name: "Crew", rank: 0, permissionIds: [], employeeCount: 0 }] };
+
+test("training login notes are visible in the selected store without role permissions", () => {
+  const people = [{ id: 2, name: "Crew Member", username: "crew", password: "example training note" }];
+  const render = (context) => renderToStaticMarkup(React.createElement(PermissionContext.Provider, { value: context },
+    React.createElement(TrainingLogins, { actorId: 1, storeId: 11, storeName: "Store", logins: people })));
+  const context = { workspace, displayPermissions: [], loading: false };
+  const html = render(context);
+  assert.match(html, /Crew Member/);
+  assert.match(html, /crew/);
+  assert.match(html, /example training note/);
+  assert.match(html, /Edit password/);
+  const switched = render({ ...context, workspace: { ...workspace, current: { ...workspace.current, store: { id: 12 } } } });
+  assert.doesNotMatch(switched, /Crew Member|example training note/);
+  assert.doesNotMatch(render({ ...context, loading: true }), /example training note/);
+});
+
+test("support interface gates management and personal creation by displayed permissions", () => {
+  const permissions = ["support.view_own", "support.create", "support.manage", "support.respond"];
+  const actual = { ...workspace, current: { ...workspace.current, permissions } };
+  const item = { id: 1, title: "Test bug", type: "bug", status: "new", createdAt: "2026-12-01T00:00:00Z",
+    unread: true, employee: "Employee", store: "Store", storeId: 11 };
+  const render = (admin, display) => renderToStaticMarkup(React.createElement(PermissionContext.Provider,
+    { value: { workspace: actual, displayPermissions: display, loading: false } },
+    React.createElement(SupportWorkspace, { data: [item], admin, canCreate: true, canRespond: true,
+      actorId: 1, storeId: 11, from: "/settings" })));
+  assert.match(render(false, permissions), /Report a Bug/);
+  assert.doesNotMatch(render(false, ["support.view_own"]), /Report a Bug/);
+  assert.match(render(true, permissions), /Support Management/);
+  assert.doesNotMatch(render(true, ["support.view_own"]), /Test bug/);
+});
 
 test("feature availability hides unfinished navigation and restricts administrator previews", () => {
   const config = { ...enabledFeatures, communication: "hidden", recognition: "coming_soon", reports: "admin_preview" };
@@ -364,6 +400,28 @@ test("yes/no response controls do not preselect an answer or show conditional ev
   assert.match(partial, /Required photo/);
   assert.match(partial, /Required explanation/);
   assert.match(partial, /aria-pressed="true"/);
+});
+
+test("employee task detail gates submission on completed evidence and labels its action", () => {
+  const step = { id: 8, name: "Check dishes", instructions: "", responseType: "checkbox", expectedAnswer: null,
+    response: true, explanation: null, photoCondition: "always", explanationCondition: "never",
+    hasPhoto: false, answeredAt: "2026-12-09T12:00:00Z", completedAt: null, completedBy: "Alex" };
+  const task = { id: 1, name: "Clean", description: "", priority: 1, status: 1, isMine: true, isOptional: false,
+    assignedBy: "Manager", availableAt: "2020-01-01T00:00:00Z", dueAt: "2099-01-01T00:00:00Z",
+    approvalRequired: false, requiresPhoto: false, applausePoints: 0, crewCredits: 0, teamId: null,
+    isSharedStore: false, checklist: [step], deadlineHistory: [], history: [] };
+  const render = (value) => renderToStaticMarkup(React.createElement(AssignedTaskDetail, {
+    task: value, timezone: "UTC", canSubmit: true, pending: false, completed() {},
+  }));
+  const incomplete = render(task);
+  assert.match(incomplete, /1 step remaining/);
+  assert.match(incomplete, /Required photo/);
+  assert.match(incomplete, /disabled="">Complete Task/);
+  assert.doesNotMatch(incomplete, /No instructions provided|Start task|Submission history/);
+  const ready = render({ ...task, checklist: [], approvalRequired: true });
+  assert.match(ready, />Submit for Approval/);
+  assert.match(render({ ...task, checklist: [], status: 4 }), />Resubmit Task/);
+  assert.doesNotMatch(render({ ...task, status: 7 }), /Complete Task|Submit for Approval/);
 });
 
 test("task creation begins with the audience step while editing retains the existing details", () => {

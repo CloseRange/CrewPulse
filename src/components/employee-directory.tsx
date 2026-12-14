@@ -425,7 +425,7 @@ function CreateEmployee({ directory, leaders, canAssignLeader, onCreated }: {
     {canAssignLeader && <label className="field-label">Direct leader<select name="leaderId" className="field-input" defaultValue="">
       <option value="">No direct leader</option>{leaders.map((leader) => <option key={leader.id} value={leader.id}>{leader.name}</option>)}
     </select></label>}
-    {!directory.assignableRoles.length && <p>No roles can be assigned with your current permissions.</p>}
+    {!directory.assignableRoles.length && <p>No roles can be assigned in this store. An assignable role must rank below your current store role and cannot include permissions your role lacks. Global administrator status does not override these checks. Check the selected store and role permissions with an administrator.</p>}
     <div className="directory-dialog-actions"><button className="button-primary" type="submit" disabled={pending || !directory.assignableRoles.length}>{pending ? "Creating…" : "Create employee"}</button></div>
     {message && <p role="alert">{message}</p>}
   </form>;

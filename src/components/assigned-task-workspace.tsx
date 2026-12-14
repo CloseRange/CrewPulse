@@ -338,11 +338,11 @@ export function AssignedTaskWorkspaceView({ data, cleaning, initialAssignment = 
         <AssignedTaskScheduleEditor key={editingSchedule.id} schedule={editingSchedule} timezone={data.timezone} pending={pending}
           submit={(value) => void action(value).then((success) => { if (success) setEditingSchedule(null); })} /></>}
     </TeamDialog>
-    <TeamDialog open={liveSelected !== null} title={liveSelected?.name ?? "Task"} wide onClose={closeDetails}>
+    <TeamDialog open={liveSelected !== null} title={liveSelected?.name ?? "Task"} wide back className="task-detail-dialog" onClose={closeDetails}>
       {liveSelected && <>{error && <p className="assigned-error" role="alert">{error}</p>}
         <AssignedTaskDetail key={liveSelected.id} task={liveSelected} timezone={data.timezone}
           canSubmit={can("tasks.submit") && (!(liveSelected.teamId || liveSelected.isSharedStore) || can("tasks.complete_shared"))}
-          pending={pending} action={action} completed={() => { setSelected(null); setNotice("Task updated."); router.refresh(); }} />
+          pending={pending} completed={() => { setSelected(null); setNotice("Task updated."); router.refresh(); }} />
         {liveSelected.inScope && [1, 2, 3, 4].includes(liveSelected.status) && <div className="assigned-card-actions">
           {can("tasks.cancel") && <button className="button-outline" type="button" disabled={pending} onClick={() => void terminal(liveSelected, "cancel")}>Cancel assignment</button>}
           {can("tasks.exempt") && <button className="button-outline" type="button" disabled={pending} onClick={() => void terminal(liveSelected, "exempt")}>{liveSelected.isSharedStore ? "Exempt store task" : liveSelected.teamId ? "Exempt team" : "Exempt employee"}</button>}

@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Award, BarChart3, Bell, Calendar, CalendarDays, CheckSquare2, ChevronRight, CircleHelp, Gem, GraduationCap, Home, Info,
+import { Award, BarChart3, Bell, Calendar, CalendarDays, CheckSquare2, ChevronRight, CircleHelp, Gem, GraduationCap, Home, Info, KeyRound,
   MessageSquare, Monitor, Moon, Palette, Settings, ShieldCheck, Sun, UserRound, Users, UsersRound, Wrench } from "lucide-react";
 import { signOut } from "@/app/actions/auth";
 import { settingsAction } from "@/app/actions/settings";
+import { manageStore } from "@/app/actions/stores";
 import { PageHeading } from "@/components/page-heading";
 import { usePermissions } from "@/components/permission-context";
 import { TeamDialog } from "@/components/team-dialog";
@@ -17,7 +18,7 @@ import type { PermissionKey } from "@/lib/permission-keys";
 import { featureKeys, featureStates, type FeatureConfig, type FeatureKey, type FeatureState, type FeatureVisibility } from "@/lib/features";
 import "./settings-workspace.css";
 
-type Panel = "account" | "appearance" | "notifications" | "about" | "help" | "store" | "features" | "application";
+type Panel = "account" | "appearance" | "notifications" | "about" | "store" | "features" | "application" | "create-store";
 type Application = { name: string; version: string; releaseChannel: "Development" | "Beta" | "Stable"; releaseNotes: string };
 type StoreSettings = { name: string | null; number: string | null; address: string | null; timezone: string;
   business_day_start: string; buisness_day_end: string | null };
@@ -35,9 +36,10 @@ const themes: { mode: ThemeMode; label: string; icon: typeof Sun }[] = [
   { mode: "system", label: "System", icon: Monitor },
 ];
 
-export function SettingsWorkspace({ workspace, preferences, application, features, store, visibility }: {
+export function SettingsWorkspace({ workspace, preferences, application, features, store, visibility, supportNewCount = 0 }: {
   workspace: WorkspaceContext; preferences: { theme: ThemeMode; defaultStoreId: number | null };
   application: Application; features: FeatureConfig | null; store: StoreSettings | null; visibility: FeatureVisibility;
+  supportNewCount?: number;
 }) {
   const { workspace: current, displayPermissions, loading } = usePermissions();
   const router = useRouter();
@@ -64,6 +66,7 @@ export function SettingsWorkspace({ workspace, preferences, application, feature
   const canCleaning = visibility.tasks === "available" && can("tasks.view") && can("tasks.create") && can("tasks.assign") && can("tasks.assign_store");
   const canFeatures = workspace.user.is_global_admin && can("features.manage") && featureValues !== null;
   const canApplication = workspace.user.is_global_admin && can("settings.manage_application");
+  const canSupport = workspace.user.is_global_admin && can("support.manage");
   const canStore = can("stores.settings") && storeForm !== null;
   async function save(value: Record<string, unknown>) {
     setPending(true); setError(""); setMessage("");
@@ -94,6 +97,7 @@ export function SettingsWorkspace({ workspace, preferences, application, feature
     <div className="settings-layout">
       <section className="settings-section"><h2>Personal</h2><div className="settings-list">
         <button type="button" className="settings-row" onClick={() => setPanel("account")}><UserRound size={19} /><span><strong>My Account</strong><small>Account and store memberships</small></span><ChevronRight size={18} /></button>
+        {workspace.current && <Link className="settings-row" href="/settings/training-logins"><KeyRound size={19} /><span><strong>Training Logins</strong><small>View and update shared training passwords</small></span><ChevronRight size={18} /></Link>}
         <button type="button" className="settings-row" onClick={() => setPanel("appearance")}><Palette size={19} /><span><strong>Appearance</strong><small>Light, dark, or system theme</small></span><ChevronRight size={18} /></button>
         <button type="button" className="settings-row" onClick={() => setPanel("notifications")}><Bell size={19} /><span><strong>Notifications</strong><small>Delivery and reminders</small></span><ChevronRight size={18} /></button>
       </div></section>
@@ -103,12 +107,14 @@ export function SettingsWorkspace({ workspace, preferences, application, feature
         {canCleaning && <Link className="settings-row" href="/tasks?view=cleaning"><Wrench size={19} /><span><strong>Cleaning pool</strong><small>Manage cleaning assignments in Task Management</small></span><ChevronRight size={18} /></Link>}
         {canRoles && <Link className="settings-row" href="/settings/roles"><ShieldCheck size={19} /><span><strong>Roles and Permissions</strong><small>Manage role access</small></span><ChevronRight size={18} /></Link>}
       </div></section>}
-      {(canFeatures || canApplication) && <section className="settings-section"><h2>Global Administration</h2><div className="settings-list">
+      {(canFeatures || canApplication || canSupport || workspace.user.is_global_admin) && <section className="settings-section"><h2>Global Administration</h2><div className="settings-list">
+        {workspace.user.is_global_admin && <button type="button" className="settings-row" onClick={() => { setError(""); setMessage(""); setPanel("create-store"); }}><Wrench size={19} /><span><strong>Add Store</strong><small>Create a store and add it to your switcher</small></span><ChevronRight size={18} /></button>}
         {canFeatures && <button type="button" className="settings-row" onClick={() => { setFeatureValues(features); setError(""); setMessage(""); setPanel("features"); }}><ShieldCheck size={19} /><span><strong>Feature Availability</strong><small>Control application modules</small></span><ChevronRight size={18} /></button>}
         {canApplication && <button type="button" className="settings-row" onClick={() => setPanel("application")}><Wrench size={19} /><span><strong>Application Configuration</strong><small>Release information</small></span><ChevronRight size={18} /></button>}
+        {canSupport && <Link className="settings-row" href="/settings/support"><ShieldCheck size={19} /><span><strong>Support Management</strong><small>Review application feedback{supportNewCount > 0 ? ` · ${supportNewCount} new` : ""}</small></span><ChevronRight size={18} /></Link>}
       </div></section>}
       <section className="settings-section"><h2>Additional</h2><div className="settings-list">
-        <button type="button" className="settings-row" onClick={() => setPanel("help")}><CircleHelp size={19} /><span><strong>Help and Support</strong></span><ChevronRight size={18} /></button>
+        <Link className="settings-row" href="/support?from=%2Fsettings"><CircleHelp size={19} /><span><strong>Help and Support</strong></span><ChevronRight size={18} /></Link>
         <button type="button" className="settings-row" onClick={() => setPanel("about")}><Info size={19} /><span><strong>About CrewPulse</strong></span><ChevronRight size={18} /></button>
         {process.env.NODE_ENV === "development" && <Link className="settings-row" href="/debug/permissions"><ShieldCheck size={19} /><span><strong>Permission debugger</strong></span><ChevronRight size={18} /></Link>}
       </div></section>
@@ -139,9 +145,6 @@ export function SettingsWorkspace({ workspace, preferences, application, feature
     <TeamDialog open={panel === "notifications"} title="Notifications" onClose={() => setPanel(null)}>
       <p className="settings-note">Delivery preferences are not available. Your task and training responsibilities remain visible in the app.</p>
     </TeamDialog>
-    <TeamDialog open={panel === "help"} title="Help and Support" onClose={() => setPanel(null)}>
-      <p className="settings-note">For help with your account or store, contact your manager.</p>
-    </TeamDialog>
     <TeamDialog open={panel === "about"} title="About CrewPulse" onClose={() => setPanel(null)}>
       <p><strong>{application.name}</strong></p><p className="settings-note">A clearer rhythm for your team and store operations.</p>
       <p className="settings-note">{application.releaseChannel} · Version {application.version}</p>
@@ -161,6 +164,27 @@ export function SettingsWorkspace({ workspace, preferences, application, feature
         {error && <p role="alert" className="settings-error">{error}</p>}{message && <p role="status">{message}</p>}
         <button className="button-primary" disabled={pending}>Save store</button>
       </form>}
+    </TeamDialog>
+    <TeamDialog open={panel === "create-store" && workspace.user.is_global_admin} title="Add Store" onClose={() => { if (!pending) setPanel(null); }}>
+      <form className="settings-form" onSubmit={(event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const data = new FormData(form);
+        setPending(true); setError(""); setMessage("");
+        void manageStore({ operation: "create", name: data.get("name"), number: data.get("number"), address: data.get("address") })
+          .then((result) => {
+            if (result.error || !result.success) { setError(result.error ?? "Unable to create store."); return; }
+            form.reset(); setMessage(result.success); router.refresh();
+          }).catch((failure) => { console.error("Store creation failed:", failure); setError("Unable to reach the server. Try again."); })
+          .finally(() => setPending(false));
+      }}>
+        <label>Store name<input name="name" required maxLength={100} /></label>
+        <label>Store number<input name="number" maxLength={40} /></label>
+        <label>Address<input name="address" maxLength={500} /></label>
+        <p className="settings-note">You will be added to the new store with your current role. Configure its business hours in Store Information.</p>
+        {error && <p role="alert" className="settings-error">{error}</p>}{message && <p role="status">{message}</p>}
+        <button className="button-primary" disabled={pending}>{pending ? "Creating…" : "Create store"}</button>
+      </form>
     </TeamDialog>
     <TeamDialog open={panel === "features" && canFeatures} title="Feature Availability" wide onClose={() => setPanel(null)}>
       {error && <p role="alert" className="settings-error">{error}</p>}{message && <p role="status">{message}</p>}

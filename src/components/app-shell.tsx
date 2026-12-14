@@ -19,6 +19,7 @@ import { meetsRequirement } from "@/lib/permissions";
 import type { getTrainingNotifications } from "@/lib/training";
 import type { getAssignedTaskNotifications } from "@/lib/assigned-tasks";
 import type { FeatureKey, FeatureVisibility } from "@/lib/features";
+import { supportRoute } from "@/lib/support-route";
 
 function StorePicker() {
   const { workspace, switchStore, loading, error } = usePermissions();
@@ -46,11 +47,12 @@ function StorePicker() {
   );
 }
 
-export function AppShell({ children, features, previewOnly, theme, trainingNotifications, trainingNotificationsError = false, taskNotifications, taskNotificationsError = false }: {
+export function AppShell({ children, features, previewOnly, theme, supportCounts, trainingNotifications, trainingNotificationsError = false, taskNotifications, taskNotificationsError = false }: {
   children: React.ReactNode;
   features: FeatureVisibility | null;
   previewOnly: FeatureKey[];
   theme: ThemeMode | null;
+  supportCounts?: { unread: number; new: number; actorId: number; storeId: number } | null;
   trainingNotifications?: Awaited<ReturnType<typeof getTrainingNotifications>>;
   trainingNotificationsError?: boolean;
   taskNotifications?: Awaited<ReturnType<typeof getAssignedTaskNotifications>>;
@@ -80,6 +82,8 @@ export function AppShell({ children, features, previewOnly, theme, trainingNotif
       aria-label={`${taskCount.myCount} task actions${taskCount.overdueCount ? ", including overdue" : ""}`}>{taskCount.myCount}</strong> : null;
   const approvalBadge = taskCount && taskCount.approvalCount > 0
     ? <strong className="nav-training-badge" aria-label={`${taskCount.approvalCount} approvals`}>{taskCount.approvalCount}</strong> : null;
+  const supportUnread = !loading && (displayPermissions.includes("support.view_own") || (!workspace.current?.role && previewRoleId === null)) && supportCounts?.actorId === workspace.user.id &&
+    supportCounts.storeId === workspace.current?.store.id ? supportCounts.unread : 0;
 
   return (
     <div className={`app-shell${collapsed ? " sidebar-collapsed" : ""}`}>
@@ -125,10 +129,11 @@ export function AppShell({ children, features, previewOnly, theme, trainingNotif
           })}
         </nav>
         <div className="sidebar-bottom">
-          <div className="help-card">
+          <Link className="help-card" href={`/support?from=${encodeURIComponent(supportRoute(pathname))}`} onClick={() => setMobileMenuOpen(false)}>
             <div className="help-icon"><span>?</span></div>
             <div><strong>Need a hand?</strong><span>Help center</span></div>
-          </div>
+            {supportUnread > 0 && <strong className="nav-training-badge" aria-label={`${supportUnread} support updates`}>{supportUnread}</strong>}
+          </Link>
           {workspace.current && features?.employees === "available" ? <Link className="profile-chip" href={`/employees/${workspace.user.id}`} title={`View ${name}'s profile`}>
             <div className="avatar">{name.slice(0, 1).toUpperCase()}</div>
             <div className="profile-copy"><strong>{name}</strong><span>{workspace.current.role?.name ?? "No store role"}</span></div>

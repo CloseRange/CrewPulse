@@ -133,8 +133,12 @@ test("employee writes enforce store, scope, rank and account policies atomically
   });
   await t.test("create, role assignment and leader bulk changes use the existing schema", async () => {
     await assert.rejects(call(2, 11, "create", null, { username: "blocked", pin: "1", first_name: "X", last_name: "Y", role_id: 23, leader_id: 2 }), /not authorized/);
+    await db.exec("insert into cp_permission values (43,'legacy.shared'); insert into cp_role_permission values (21,43),(23,43)");
     const result = await call(1, 11, "create", null, { username: "new", pin: "1234", first_name: "New", last_name: "Crew", role_id: 23, leader_id: 1 });
     const id = Number(result.rows[0].id);
+    await db.exec("delete from cp_role_permission where role_id=21 and permission_id=43");
+    await assert.rejects(call(1, 11, "create", null, { username: "blocked-extra", pin: "1", first_name: "X", last_name: "Y", role_id: 23, leader_id: 1 }), /Cannot assign/);
+    await db.exec("insert into cp_role_permission values (21,43)");
     await call(1, 11, "bulk_leader", null, { target_ids: [3, id], leader_id: 1 });
     assert.equal((await db.query("select leader_id from cp_store_user where user_id=3 and store_id=11")).rows[0].leader_id, 1);
     await assert.rejects(call(1, 11, "create", null, { username: "NEW", pin: "1", first_name: "X", last_name: "Y", role_id: 23, leader_id: 1 }), /already in use/);

@@ -7,6 +7,62 @@ Project CrewPulse {
 // USERS AND STORES
 // ========================================
 
+Table public.cp_support_submission {
+    id bigint [pk, increment]
+    user_id bigint [not null, ref: > public.cp_user.id]
+    store_id bigint [not null, ref: > public.cp_store.id]
+    type text [not null, note: 'bug or feature']
+    title text [not null]
+    description text [not null]
+    steps text [not null]
+    expected text [not null]
+    benefit text [not null]
+    status text [not null, note: 'new, under_review, planned, in_progress, resolved, closed']
+    priority text [not null]
+    app_version text [not null]
+    route text [not null]
+    browser text [not null]
+    os text [not null]
+    device text [not null]
+    fix_version text [not null]
+    duplicate_of bigint [ref: > public.cp_support_submission.id]
+    created_at timestamptz [not null]
+    updated_at timestamptz [not null]
+    seen_at timestamptz [not null]
+}
+
+Table public.cp_support_attachment {
+    id bigint [pk, increment]
+    submission_id bigint [not null, ref: > public.cp_support_submission.id]
+    storage_path text [not null, unique]
+    mime_type text [not null]
+}
+
+Table public.cp_support_response {
+    id bigint [pk, increment]
+    submission_id bigint [not null, ref: > public.cp_support_submission.id]
+    author_id bigint [not null, ref: > public.cp_user.id]
+    body text [not null]
+    is_private boolean [not null]
+    created_at timestamptz [not null]
+}
+
+Table public.cp_support_history {
+    id bigint [pk, increment]
+    submission_id bigint [not null, ref: > public.cp_support_submission.id]
+    actor_id bigint [not null, ref: > public.cp_user.id]
+    old_status text
+    new_status text [not null]
+    explanation text [not null]
+    created_at timestamptz [not null]
+}
+
+Table public.cp_support_related {
+    submission_id bigint [not null, ref: > public.cp_support_submission.id]
+    related_id bigint [not null, ref: > public.cp_support_submission.id]
+    indexes { (submission_id, related_id) [pk] }
+}
+
 Table public.cp_feature_availability {
     key text [pk]
     state text [not null, note: 'enabled, coming_soon, hidden, admin_preview; overview and settings remain enabled']
@@ -51,6 +107,11 @@ Table public.cp_user {
     status smallint [note: '0=Inactive, 1=Active, 2=Suspended, 3=Terminated; NULL is inactive']
     is_global_admin boolean [not null, default: false]
     crew_credits integer [note: 'Permanent in-app currency']
+}
+
+Table public.cp_training_login {
+    user_id bigint [pk, ref: > public.cp_user.id]
+    training_password text [not null, note: 'Shared training login note, not the CrewPulse PIN']
 }
 
 Table public.cp_role {

@@ -139,6 +139,7 @@ const { saveRolePermissions, manageRole } = require("../src/app/actions/roles.ts
 const { selectStore } = require("../src/app/actions/workspace.ts");
 const { requirePageAccess } = require("../src/lib/page-access.ts");
 const { getEmployeeDirectory, getEmployeeMemberships } = require("../src/lib/employees.ts");
+const { getTransferOptions } = require("../src/lib/store-management.ts");
 const { manageEmployee } = require("../src/app/actions/employees.ts");
 const { manageTeam } = require("../src/app/actions/teams.ts");
 const { getTeamDirectory } = require("../src/lib/teams.ts");
@@ -512,6 +513,35 @@ test("protected pages reject missing and revoked permissions after store changes
   data.cp_role_permission = data.cp_role_permission.filter((item) => !(item.role_id === 21 && item.permission_id === 32));
   await assert.rejects(requirePageAccess("/approvals"), /redirect:\/access-denied/);
   await assert.rejects(requirePageAccess("/not-a-protected-page"), /No navigation access rule/);
+});
+
+test("employee and transfer role choices match database grants, including unknown keys", async () => {
+  reset();
+  data.cp_permission.push(
+    { id: 41, key: "employees.assign_role" },
+    { id: 42, key: "stores.manage_memberships" },
+    { id: 43, key: "legacy.shared" },
+    { id: 44, key: "legacy.ungranted" },
+  );
+  for (const permission of data.cp_permission) {
+    permission.name = permission.key;
+    permission.description = null;
+    permission.category = "test";
+  }
+  data.cp_role_permission.push(
+    ...[41, 42, 43].map((permission_id) => ({ role_id: 21, permission_id })),
+    { role_id: 24, permission_id: 43 },
+    { role_id: 23, permission_id: 44 },
+  );
+  const workspace = await auth.getWorkspaceContext();
+  assert.equal(workspace.current.permissions.includes("legacy.shared"), false);
+  const directory = await getEmployeeDirectory(workspace);
+  const transfer = await getTransferOptions(workspace);
+  assert.deepEqual(directory.assignableRoles.map((role) => role.id), [22, 24]);
+  assert.deepEqual(transfer.roles.map((role) => role.id), [22, 24]);
+  data.cp_role_permission = data.cp_role_permission.filter((grant) => grant.role_id !== 21 || grant.permission_id !== 43);
+  const changedWorkspace = await auth.getWorkspaceContext();
+  assert.deepEqual((await getEmployeeDirectory(changedWorkspace)).assignableRoles.map((role) => role.id), [22]);
 });
 
 test("employee directory limits management fields and cross-store memberships", async () => {
