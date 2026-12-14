@@ -33,15 +33,15 @@ export async function signIn(
     return { error: "Sign-in is unavailable. Configure SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and SESSION_SECRET." };
   }
   const supabase = createCrewPulseClient();
-  const { data, error } = await supabase
-    .from("cp_user")
-    .select("id,status")
-    .eq("username", credentials.data.username)
-    .eq("pin", credentials.data.pin)
-    .limit(2);
+  const { data, error } = await supabase.rpc("cp_sign_in_checked", {
+    p_username: credentials.data.username,
+    p_pin: credentials.data.pin,
+  });
   if (error) {
-    console.error("Unable to check cp_user credentials:", error.message);
-    return { error: "Sign-in is temporarily unavailable. Please try again." };
+    console.error("Unable to check cp_user credentials:", error.code);
+    return { error: error.code === "PGRST202"
+      ? "Sign-in is unavailable. Apply the case-insensitive sign-in migration."
+      : "Sign-in is temporarily unavailable. Please try again." };
   }
   const users = z.array(z.object({ id: z.number().int().safe().positive(), status: z.number().nullable() })).safeParse(data);
   if (!users.success) {

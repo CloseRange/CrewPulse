@@ -14,6 +14,12 @@ Store access also requires `cp_store_user.is_active = true`; NULL is inactive.
 `cp_store_user.leader_id` identifies a user's direct leader in that store. Profile
 picture numbers are reserved for a future predefined picture catalog.
 
+Apply `20261214040000_cp_case_insensitive_signin.sql` before deploying the
+corresponding application code. Usernames are matched case-insensitively while PINs
+remain case-sensitive. If existing usernames differ only in case, those accounts
+cannot sign in until an administrator gives them distinct usernames. The checked
+sign-in function is accessible only to the application service role.
+
 Apply `20261212000000_cp_v1_settings_features.sql` after the simple time-off and
 calendar migrations. It installs service-role-only checked settings operations,
 personal theme/default-store preferences, application metadata, feature availability,
